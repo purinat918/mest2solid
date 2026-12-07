@@ -110,6 +110,21 @@ def compute_alignment_transform(
     return T
 
 
+def _taubin_smooth_preserve_boundaries(mesh: trimesh.Trimesh, iterations: int) -> None:
+    """Smooth 3D scan noise without shrinking open boundary edge rims."""
+    if iterations <= 0 or len(mesh.faces) == 0:
+        return
+    edges = mesh.edges_sorted
+    uniq_edges, counts = np.unique(edges, axis=0, return_counts=True)
+    boundary_verts = np.unique(uniq_edges[counts == 1].ravel())
+    saved_boundary = mesh.vertices[boundary_verts].copy() if len(boundary_verts) > 0 else None
+
+    trimesh.smoothing.filter_taubin(mesh, lamb=0.5, nu=-0.53, iterations=iterations)
+
+    if saved_boundary is not None and len(boundary_verts) > 0:
+        mesh.vertices[boundary_verts] = saved_boundary
+
+
 def prepare_mesh(
     mesh: trimesh.Trimesh,
     original_mesh_path: str | Path,
@@ -118,8 +133,9 @@ def prepare_mesh(
     alignment: Literal["none", "pca", "z_up_pca", "custom_matrix"] = "pca",
     seat_on_z0: bool = True,
     fill_holes: bool = True,
+    smooth_iterations: int = 0,
     target_faces: int | None = None,
-    min_component_ratio: float = 0.005,
+    min_component_ratio: float = 0.015,
     custom_matrix: np.ndarray | None = None,
 ) -> tuple[trimesh.Trimesh, MeshPrepReport]:
     """Clean, repair, optionally simplify, and align a copy of the mesh."""
@@ -182,7 +198,15 @@ def prepare_mesh(
         except Exception:
             pass
 
-    # 4. Optional feature-preserving quadric simplification
+    # 4. Volume-preserving Taubin scan-noise smoothing (pins open boundary edges)
+    if smooth_iterations > 0:
+        try:
+            _taubin_smooth_preserve_boundaries(work, smooth_iterations)
+            work.fix_normals()
+        except Exception:
+            pass
+
+    # 5. Optional feature-preserving quadric simplification
     if target_faces is not None and 100 <= target_faces < len(work.faces):
         try:
             work = work.simplify_quadric_decimation(face_count=target_faces)
@@ -220,6 +244,7 @@ def prepare_mesh(
         small_components_removed=small_removed,
         normals_fixed=normals_fixed,
         holes_filled=holes_filled,
+        smooth_iterations=smooth_iterations,
         alignment_method=alignment,
         alignment_matrix_4x4=[[float(x) for x in row] for row in T],
         bounding_box_after_mm=bbox_after,
@@ -230,6 +255,16 @@ def prepare_mesh(
     workspace.update_artifact("cleaned_mesh", str(cleaned_path))
     workspace.update_artifact("aligned_mesh", str(aligned_path))
     workspace.update_artifact("prep_report", str(rep_path))
+    workspace.save_checkpoint(
+        "prepare",
+        {
+            "alignment": alignment,
+            "seat_on_z0": seat_on_z0,
+            "fill_holes": fill_holes,
+            "smooth_iterations": smooth_iterations,
+            "aligned_mesh_path": str(aligned_path),
+        },
+    )
     workspace.log_event(
         "prepare",
         "ok",

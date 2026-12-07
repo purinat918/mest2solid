@@ -42,6 +42,11 @@ def test_closed_airfoil_solid_loft_in_solidworks(tmp_path: Path) -> None:
     assert sw.solid_volume_mm3 is not None and sw.solid_volume_mm3 > 10_000.0
     assert "LOFT_SOLID_001" in "\n".join(sw.feature_tree_tail)
 
+    insp = res["inspection"]
+    assert insp is not None
+    assert insp.mean_abs_deviation_mm < 0.5
+    assert insp.within_tolerance_fraction > 0.80
+
 
 @pytest.mark.solidworks
 def test_open_fiberglass_shell_surface_and_thicken_in_solidworks(tmp_path: Path) -> None:
@@ -76,3 +81,7 @@ def test_open_fiberglass_shell_surface_and_thicken_in_solidworks(tmp_path: Path)
     tree = "\n".join(sw.feature_tree_tail)
     assert "LOFT_SURFACE_001" in tree
     assert "THICKEN_SOLID_001" in tree
+
+    insp = res["inspection"]
+    assert insp is not None
+    assert insp.mean_abs_deviation_mm < 0.6

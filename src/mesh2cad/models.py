@@ -148,6 +148,7 @@ class MeshPrepReport(BaseModel):
     small_components_removed: int
     normals_fixed: bool
     holes_filled: int
+    smooth_iterations: int = 0
     alignment_method: Literal["none", "pca", "z_up_pca", "custom_matrix"]
     alignment_matrix_4x4: list[list[float]]
     bounding_box_after_mm: BoundingBoxInfo
@@ -209,6 +210,7 @@ class SolidWorksBuildRequest(BaseModel):
     ] = "auto_solid"
     thicken_mm: float = Field(default=3.0, gt=0.0)
     thicken_direction: Literal["side1", "side2", "both"] = "side1"
+    export_inspection_stl: bool = True
     visible: bool = False
     save_copy: bool = False
 
@@ -220,6 +222,7 @@ class SolidWorksBuildResult(BaseModel):
     solidworks_revision: str
     document_title: str
     output_sldprt_path: str
+    cad_inspection_stl_path: str | None = None
     file_exists: bool
     file_size_bytes: int
     verified_reopen: bool
@@ -236,3 +239,28 @@ class SolidWorksBuildResult(BaseModel):
     feature_tree_tail: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     error: str | None = None
+
+
+class CADInspectionReport(BaseModel):
+    """Output of System 10 — Mesh-to-CAD Deviation & Accuracy Verification."""
+
+    reference_mesh_path: str
+    cad_mesh_path: str
+    sample_count: int
+    tolerance_mm: float
+    mean_abs_deviation_mm: float
+    rms_error_mm: float
+    median_deviation_mm: float
+    p95_deviation_mm: float
+    max_deviation_mm: float
+    within_tolerance_fraction: float
+    bbox_mesh_mm: tuple[float, float, float]
+    bbox_cad_mm: tuple[float, float, float]
+    bbox_delta_mm: tuple[float, float, float]
+    area_mesh_mm2: float
+    area_cad_mm2: float
+    volume_mesh_mm3: float | None = None
+    volume_cad_mm3: float | None = None
+    passed: bool
+    heatmap_data_path: str | None = None
+    summary: str

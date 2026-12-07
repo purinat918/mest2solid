@@ -103,3 +103,30 @@ class ProjectWorkspace:
         dst = backup_dir / f"{src.stem}.{stamp}{src.suffix}"
         shutil.copy2(src, dst)
         return dst
+
+    def save_checkpoint(self, stage: str, state: dict[str, Any]) -> Path:
+        """Save a per-stage checkpoint JSON so users can rewind/re-edit any step."""
+        cp_dir = self.subdir("10_Reports") / "checkpoints"
+        cp_dir.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "stage": stage,
+            "saved_at_utc": datetime.now(timezone.utc).isoformat(),
+            "state": state,
+        }
+        cp_path = cp_dir / f"{stage}.json"
+        cp_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        return cp_path
+
+    def load_checkpoint(self, stage: str) -> dict[str, Any] | None:
+        """Load a previously saved stage checkpoint if present."""
+        cp_path = self.subdir("10_Reports") / "checkpoints" / f"{stage}.json"
+        if not cp_path.exists():
+            return None
+        return json.loads(cp_path.read_text(encoding="utf-8"))
+
+    def list_checkpoints(self) -> list[str]:
+        """Return available checkpoint stage names."""
+        cp_dir = self.subdir("10_Reports") / "checkpoints"
+        if not cp_dir.exists():
+            return []
+        return sorted(p.stem for p in cp_dir.glob("*.json"))

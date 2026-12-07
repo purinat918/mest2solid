@@ -105,3 +105,25 @@ def test_recommend_section_axis_picks_longest_span() -> None:
     assert recommend_section_axis(m_x) == "X"
     m_z = trimesh.creation.box(extents=[40.0, 20.0, 160.0])
     assert recommend_section_axis(m_z) == "Z"
+
+
+def test_taubin_smoothing_preserves_open_boundaries_and_checkpoints(tmp_path: Path) -> None:
+    from samples.generate_fiberglass_suite import make_level4_sports_shinguard_noisy
+
+    stl_path = make_level4_sports_shinguard_noisy(tmp_path / "noisy_scan.stl")
+    ws = ProjectWorkspace(tmp_path / "proj_noisy")
+    rec, mesh = intake_file(stl_path, workspace=ws, unit_confirmed=True, generate_preview=False)
+    assert mesh is not None
+
+    aligned, rep = prepare_mesh(
+        mesh,
+        original_mesh_path=rec.original_copy_path,
+        workspace=ws,
+        alignment="z_up_pca",
+        smooth_iterations=4,
+    )
+    assert rep.smooth_iterations == 4
+    assert rep.small_components_removed == 2
+    assert "prepare" in ws.list_checkpoints()
+    # Boundary dimensions should stay close to original 220 mm length (no boundary collapse)
+    assert aligned.bounds[1][0] - aligned.bounds[0][0] > 210.0

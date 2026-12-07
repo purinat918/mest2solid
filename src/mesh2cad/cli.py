@@ -10,8 +10,10 @@ from rich.console import Console
 from rich.table import Table
 
 from .analyzer import analyze_mesh
+from .inspection import inspect_cad_vs_mesh
 from .intake import intake_file
 from .models import (
+    CADInspectionReport,
     FileIntakeRecord,
     InputKind,
     LengthUnit,
@@ -34,6 +36,7 @@ def run_mvp_pipeline(
     unit: LengthUnit = LengthUnit.MM,
     unit_confirmed: bool = True,
     alignment: Literal["none", "pca", "z_up_pca"] = "z_up_pca",
+    smooth_iterations: int = 0,
     axis: Literal["X", "Y", "Z"] = "Z",
     num_sections: int = 8,
     strategy: Literal["uniform", "adaptive"] = "adaptive",
@@ -45,6 +48,7 @@ def run_mvp_pipeline(
         "sketches_only", "auto_solid", "surface_loft", "solid_loft", "surface_thicken"
     ] = "auto_solid",
     thicken_mm: float = 3.0,
+    inspection_tolerance_mm: float = 0.5,
     sw_visible: bool = False,
 ) -> dict:
     """Execute the full MVP pipeline: Intake -> Analyze -> Prep -> Curves -> SOLIDWORKS .SLDPRT."""
@@ -76,6 +80,7 @@ def run_mvp_pipeline(
         workspace=ws,
         tolerances=tol,
         alignment=alignment,
+        smooth_iterations=smooth_iterations,
     )
 
     ref_set: ReferenceCurveSet = generate_reference_curves(
@@ -89,6 +94,7 @@ def run_mvp_pipeline(
     )
 
     sw_result: SolidWorksBuildResult | None = None
+    inspection_report: CADInspectionReport | None = None
     if build_solidworks:
         stem = Path(intake_rec.source_file_name).stem
         out_prt = ws.subdir("06_Solid") / f"{stem}_cad.SLDPRT"
@@ -102,6 +108,14 @@ def run_mvp_pipeline(
             visible=sw_visible,
         )
         sw_result = build_solidworks_part(ref_set, req, workspace=ws)
+        if sw_result.cad_inspection_stl_path:
+            inspection_report = inspect_cad_vs_mesh(
+                aligned_mesh,
+                reference_mesh_path=prep_rep.aligned_mesh_path,
+                cad_mesh_path=sw_result.cad_inspection_stl_path,
+                tolerance_mm=inspection_tolerance_mm,
+                workspace=ws,
+            )
 
     return {
         "workspace": str(ws.root),
@@ -110,6 +124,7 @@ def run_mvp_pipeline(
         "prep": prep_rep,
         "reference_curves": ref_set,
         "solidworks": sw_result,
+        "inspection": inspection_report,
     }
 
 
@@ -118,6 +133,7 @@ def _print_summary(result: dict, console: Console) -> None:
     prep: MeshPrepReport = result["prep"]
     refs: ReferenceCurveSet = result["reference_curves"]
     sw: SolidWorksBuildResult | None = result["solidworks"]
+    insp: CADInspectionReport | None = result.get("inspection")
 
     tbl = Table(title="Mesh2CAD MVP Summary", show_header=True)
     tbl.add_column("Stage", style="cyan")
@@ -131,7 +147,7 @@ def _print_summary(result: dict, console: Console) -> None:
     tbl.add_row("Recommended Strategy", analysis.recommended_strategy)
     tbl.add_row(
         "Preparation",
-        f"Alignment={prep.alignment_method} | Faces: {prep.faces_before:,} -> {prep.faces_after:,}",
+        f"Alignment={prep.alignment_method} | Smooth={prep.smooth_iterations} | Faces: {prep.faces_before:,} -> {prep.faces_after:,}",
     )
     tbl.add_row(
         "Reference Curves",
@@ -145,6 +161,8 @@ def _print_summary(result: dict, console: Console) -> None:
             f"Sketches={len(sw.sketches_created)} | Surfaces={sw.sheet_body_count} | Solids={sw.solid_body_count}{vol_txt} | "
             f"Size={sw.file_size_bytes:,} B | Path={sw.output_sldprt_path}",
         )
+    if insp is not None:
+        tbl.add_row("CAD Inspection", insp.summary)
     console.print(tbl)
 
 
@@ -160,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--project", required=True, help="Output project folder")
     p_run.add_argument("--unit", choices=["mm", "cm", "m", "inch"], default="mm")
     p_run.add_argument("--align", choices=["none", "pca", "z_up_pca"], default="z_up_pca")
+    p_run.add_argument("--smooth-iters", type=int, default=0, help="Taubin noise smoothing iterations (e.g. 4-8 for noisy 3D scans)")
     p_run.add_argument("--axis", choices=["X", "Y", "Z"], default="Z")
     p_run.add_argument("--sections", type=int, default=8)
     p_run.add_argument("--strategy", choices=["uniform", "adaptive"], default="adaptive")
@@ -172,6 +191,7 @@ def main(argv: list[str] | None = None) -> int:
         help="CAD reconstruction mode in SOLIDWORKS (default: auto_solid)",
     )
     p_run.add_argument("--thicken-mm", type=float, default=3.0, help="Shell thickness (mm) for surface_thicken")
+    p_run.add_argument("--inspect-tol", type=float, default=0.5, help="Deviation pass tolerance (mm)")
     p_run.add_argument("--3d-curves", dest="curves_3d", action="store_true", help="Also emit 3D XYZ reference curves")
     p_run.add_argument("--visible", action="store_true", help="Show SOLIDWORKS GUI during build")
 
@@ -191,6 +211,7 @@ def main(argv: list[str] | None = None) -> int:
         unit=LengthUnit(args.unit),
         unit_confirmed=True,
         alignment=args.align,
+        smooth_iterations=args.smooth_iters,
         axis=args.axis,
         num_sections=args.sections,
         strategy=args.strategy,
@@ -200,6 +221,7 @@ def main(argv: list[str] | None = None) -> int:
         create_3d_curves=args.curves_3d,
         reconstruction_mode=args.mode,
         thicken_mm=args.thicken_mm,
+        inspection_tolerance_mm=args.inspect_tol,
         sw_visible=args.visible,
     )
     _print_summary(res, console)

@@ -5,9 +5,23 @@ Every Git push / version bump MUST append what was **Added**, **Changed**, **Fix
 ---
 
 ## [Unreleased]
-### Planned Next (v0.3.0 — Phase 8 Mesh-to-CAD Deviation Inspection & Multi-Contour)
-- Support Multi-Contour Lofting (`_C02`, `_C03`...) & Multi-Component Split (`Level 5` Diffuser / `Level 3` Arch)
-- Add `src/mesh2cad/inspection.py` (Mesh-to-CAD distance in `mm` + green/yellow/red 3D heatmap in PyVista UI)
+### Planned Next (v0.4.0 — Angled Boundary Curves, Multi-Contour Loft & Mold Prep)
+- **Boundary-Exact Surfacing (`Level 3` / Angled Edges):** Extract 3D open boundary edge loops + spine-normal custom planes + SOLIDWORKS 2-direction Boundary Surface (`InsertNetBlend2`) / Surface Trim (`InsertSurfaceTrim`) so angled front/back rims are never clipped.
+- **Multi-Contour & Multi-Body Decomposition (`Level 5`):** Loft secondary contour tracks (`_C02`, `_C03`...) and split multi-component scans (`mesh.split()`).
+- **Neutral CAD Export:** Export `.STEP` / `.IGES` alongside `.SLDPRT` in `09_Export/`.
+
+---
+
+## [0.3.0] - 2026-12-07 — CAD Deviation Inspection, Taubin Scan Smoothing & Step Rewind
+### Added
+- **System 10 — CAD Inspection & Deviation Analysis (`src/mesh2cad/inspection.py`)**: Compares reconstructed SOLIDWORKS geometry against the reference mesh using exact point-to-triangle proximity (`trimesh.proximity.closest_point`), computing `Mean`, `RMS`, `Median`, `P95`, `Max`, `Within Tolerance %`, and `BBox Delta (mm)`, plus `07_Inspection/inspection_report.json` and `deviation_heatmap.npz`.
+- **SOLIDWORKS Inspection STL Export (`src/mesh2cad/sw_bridge.py`)**: Automatically exports fine binary millimeter verification STL (`swSTLDontTranslateToPositive=True` to preserve exact origin) while `.SLDPRT` is open.
+- **Volume-Preserving Scan Noise Smoothing (`src/mesh2cad/prep.py`)**: Added `_taubin_smooth_preserve_boundaries` (`smooth_iterations`) which pins open boundary rim vertices so 3D scanner jitter is removed without shrinking part rims; raised stray-component filter threshold to `1.5%` (`min_component_ratio=0.015`).
+- **Per-Stage Checkpoints & UI Rewind (`src/mesh2cad/project.py`, `src/mesh2cad/ui.py`)**: Added `save_checkpoint` / `load_checkpoint` / `list_checkpoints` in `ProjectWorkspace`, plus `Scan Smooth (iters)`, `Rewind to Original`, `CAD Deviation Inspection` tab, and 3D Green/Yellow/Red Heatmap rendering in PyVista.
+
+### Verified
+- `pytest -v`: **11/11 tests passed** (`94.60s`), including real SOLIDWORKS 2023 Level 1 & Level 2 Solid generation + deviation inspection (`mean_abs_deviation_mm < 0.5 mm`).
+- `Level4_Sports_ShinGuard_NoisyScan.stl` (`z_up_pca`, `smooth_iters=5`, `surface_thicken 3.0 mm`): cleaned 2 stray components (`3,028 -> 2,988` faces), built `1 Solid Body` (`95,062.1 mm^3`), inspected `Mean=0.691 mm` (`84.0%` within `0.60 mm`).
 
 ---
 

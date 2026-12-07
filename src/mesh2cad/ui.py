@@ -36,8 +36,10 @@ from PySide6.QtWidgets import (
 from pyvistaqt import QtInteractor
 
 from .analyzer import analyze_mesh
+from .inspection import inspect_cad_vs_mesh
 from .intake import intake_file
 from .models import (
+    CADInspectionReport,
     InputKind,
     LengthUnit,
     MeshAnalysisReport,
@@ -77,15 +79,18 @@ class Mesh2CadMainWindow(QMainWindow):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Mesh2CAD AI Workshop — MVP (SOLIDWORKS 2023)")
-        self.resize(1360, 860)
+        self.setWindowTitle("Mesh2CAD AI Workshop — v0.3.0 (SOLIDWORKS 2023)")
+        self.resize(1380, 880)
 
         self.workspace: ProjectWorkspace | None = None
         self.current_mesh: trimesh.Trimesh | None = None
         self.aligned_mesh: trimesh.Trimesh | None = None
         self.intake_path: str | None = None
+        self.aligned_mesh_path: str | None = None
         self.analysis_report: MeshAnalysisReport | None = None
         self.ref_set: ReferenceCurveSet | None = None
+        self.cad_verify_stl_path: str | None = None
+        self.inspection_report: CADInspectionReport | None = None
         self._sw_worker: SolidWorksWorker | None = None
 
         self._build_ui()
@@ -136,6 +141,9 @@ class Mesh2CadMainWindow(QMainWindow):
         f_prep = QFormLayout(g_prep)
         self.cmb_align = QComboBox()
         self.cmb_align.addItems(["z_up_pca", "pca", "none"])
+        self.spn_smooth_iters = QSpinBox()
+        self.spn_smooth_iters.setRange(0, 25)
+        self.spn_smooth_iters.setValue(0)
         self.chk_seat_z0 = QCheckBox("Seat minimum Z on Z = 0")
         self.chk_seat_z0.setChecked(True)
         self.chk_fill_holes = QCheckBox("Fill small holes")
@@ -143,10 +151,17 @@ class Mesh2CadMainWindow(QMainWindow):
         self.btn_prepare = QPushButton("Clean & Align Mesh")
         self.btn_prepare.setEnabled(False)
         self.btn_prepare.clicked.connect(self._on_prepare)
+        self.btn_reset_original = QPushButton("Rewind to Original")
+        self.btn_reset_original.setEnabled(False)
+        self.btn_reset_original.clicked.connect(self._on_reset_to_original)
+        row_prep_btns = QHBoxLayout()
+        row_prep_btns.addWidget(self.btn_prepare)
+        row_prep_btns.addWidget(self.btn_reset_original)
         f_prep.addRow("Alignment:", self.cmb_align)
+        f_prep.addRow("Scan Smooth (iters):", self.spn_smooth_iters)
         f_prep.addRow("", self.chk_seat_z0)
         f_prep.addRow("", self.chk_fill_holes)
-        f_prep.addRow(self.btn_prepare)
+        f_prep.addRow(row_prep_btns)
         left_layout.addWidget(g_prep)
 
         # 3. Reference Curve Generator Group
@@ -199,6 +214,20 @@ class Mesh2CadMainWindow(QMainWindow):
         f_sw.addRow(self.btn_build_sw)
         left_layout.addWidget(g_sw)
 
+        # 5. CAD Inspection Group
+        g_insp = QGroupBox("5. CAD Accuracy Inspection (System 10)")
+        f_insp = QFormLayout(g_insp)
+        self.spn_inspect_tol = QDoubleSpinBox()
+        self.spn_inspect_tol.setRange(0.05, 10.0)
+        self.spn_inspect_tol.setDecimals(2)
+        self.spn_inspect_tol.setValue(0.50)
+        self.btn_inspect = QPushButton("Run Deviation Inspection & Heatmap")
+        self.btn_inspect.setEnabled(False)
+        self.btn_inspect.clicked.connect(self._on_run_inspection)
+        f_insp.addRow("Tolerance (mm):", self.spn_inspect_tol)
+        f_insp.addRow(self.btn_inspect)
+        left_layout.addWidget(g_insp)
+
         left_layout.addStretch(1)
         splitter.addWidget(left)
 
@@ -230,7 +259,12 @@ class Mesh2CadMainWindow(QMainWindow):
         )
         self.tabs.addTab(self.tbl_curves, "Reference Curves")
 
-        # Tab 4: Execution Log
+        # Tab 4: Inspection Report
+        self.txt_inspection = QTextEdit()
+        self.txt_inspection.setReadOnly(True)
+        self.tabs.addTab(self.txt_inspection, "CAD Deviation Inspection")
+
+        # Tab 5: Execution Log
         self.txt_log = QTextEdit()
         self.txt_log.setReadOnly(True)
         self.tabs.addTab(self.txt_log, "SOLIDWORKS & Task Log")
@@ -260,10 +294,12 @@ class Mesh2CadMainWindow(QMainWindow):
         self,
         mesh: trimesh.Trimesh | None,
         ref_set: ReferenceCurveSet | None = None,
+        heatmap_npz: str | None = None,
+        tol_mm: float = 0.5,
     ) -> None:
         self.plotter.clear()
         self.plotter.add_axes()
-        if mesh is not None:
+        if mesh is not None and heatmap_npz is None:
             pv_mesh = pv.wrap(mesh)
             opacity = 0.35 if ref_set is not None else 0.92
             self.plotter.add_mesh(
@@ -276,6 +312,31 @@ class Mesh2CadMainWindow(QMainWindow):
             bmin, bmax = mesh.bounds
             box = pv.Box(bounds=(bmin[0], bmax[0], bmin[1], bmax[1], bmin[2], bmax[2]))
             self.plotter.add_mesh(box, style="wireframe", color="#7d8590", line_width=1.0)
+
+        if heatmap_npz is not None and Path(heatmap_npz).exists():
+            data = np.load(heatmap_npz)
+            pts = data["points"]
+            dists = data["distances_mm"]
+            # Color points: Green <= tol, Yellow <= 2*tol, Red > 2*tol
+            colors = np.zeros((len(dists), 3), dtype=np.uint8)
+            g_mask = dists <= tol_mm
+            y_mask = (dists > tol_mm) & (dists <= 2.0 * tol_mm)
+            r_mask = dists > 2.0 * tol_mm
+            colors[g_mask] = [46, 204, 113]
+            colors[y_mask] = [241, 196, 15]
+            colors[r_mask] = [231, 76, 60]
+            cloud = pv.PolyData(pts)
+            cloud["rgb"] = colors
+            self.plotter.add_points(
+                cloud,
+                scalars="rgb",
+                rgb=True,
+                point_size=5.0,
+                render_points_as_spheres=False,
+            )
+            if self.cad_verify_stl_path and Path(self.cad_verify_stl_path).exists():
+                cad_m = trimesh.load(self.cad_verify_stl_path, force="mesh")
+                self.plotter.add_mesh(pv.wrap(cad_m), color="#d0d7de", opacity=0.25, smooth_shading=True)
 
         if ref_set is not None:
             for c in ref_set.curves:
@@ -315,9 +376,12 @@ class Mesh2CadMainWindow(QMainWindow):
                 return
 
             self.intake_path = rec.original_copy_path
+            self.aligned_mesh_path = rec.original_copy_path
             self.current_mesh = mesh
             self.aligned_mesh = mesh
             self.ref_set = None
+            self.cad_verify_stl_path = None
+            self.inspection_report = None
             self.analysis_report = analyze_mesh(
                 mesh, source_mesh_path=rec.original_copy_path, tolerances=tol, workspace=self.workspace
             )
@@ -332,7 +396,9 @@ class Mesh2CadMainWindow(QMainWindow):
                 f"{dims[0]:.2f} x {dims[1]:.2f} x {dims[2]:.2f} mm | Auto Axis={best_axis}"
             )
             self.btn_prepare.setEnabled(True)
+            self.btn_reset_original.setEnabled(True)
             self.btn_generate_curves.setEnabled(True)
+            self.btn_inspect.setEnabled(False)
             self._log(f"[OK] Imported & analyzed {rec.source_file_name} into {self.workspace.root}")
             self._log(f"[AUTO] Recommended Section Axis = {best_axis} (longest span).")
         except Exception as exc:
@@ -375,19 +441,39 @@ class Mesh2CadMainWindow(QMainWindow):
                 alignment=self.cmb_align.currentText(),  # type: ignore[arg-type]
                 seat_on_z0=self.chk_seat_z0.isChecked(),
                 fill_holes=self.chk_fill_holes.isChecked(),
+                smooth_iterations=self.spn_smooth_iters.value(),
             )
             self.aligned_mesh = aligned
+            self.aligned_mesh_path = prep_rep.aligned_mesh_path
             self.ref_set = None
+            self.cad_verify_stl_path = None
+            self.btn_inspect.setEnabled(False)
             best_axis = recommend_section_axis(aligned)
             self.cmb_axis.setCurrentText(best_axis)
             self._refresh_3d_view(aligned, None)
             self._log(
-                f"[OK] Mesh prepared ({prep_rep.alignment_method}): "
+                f"[OK] Mesh prepared ({prep_rep.alignment_method}, smooth={prep_rep.smooth_iterations}): "
                 f"{prep_rep.faces_before:,} -> {prep_rep.faces_after:,} faces | Auto Section Axis={best_axis}"
             )
         except Exception as exc:
             QMessageBox.critical(self, "Preparation Error", str(exc))
             self._log(f"[ERROR] Preparation failed: {exc}")
+
+    def _on_reset_to_original(self) -> None:
+        if self.current_mesh is None:
+            return
+        self.aligned_mesh = self.current_mesh
+        self.aligned_mesh_path = self.intake_path
+        self.ref_set = None
+        self.cad_verify_stl_path = None
+        self.inspection_report = None
+        self.tbl_curves.setRowCount(0)
+        self.btn_build_sw.setEnabled(False)
+        self.btn_inspect.setEnabled(False)
+        best_axis = recommend_section_axis(self.current_mesh)
+        self.cmb_axis.setCurrentText(best_axis)
+        self._refresh_3d_view(self.current_mesh, None)
+        self._log(f"[REWIND] Reset working mesh back to immutable original copy; Auto Axis={best_axis}.")
 
     def _on_generate_curves(self) -> None:
         mesh_to_slice = self.aligned_mesh or self.current_mesh
@@ -451,7 +537,7 @@ class Mesh2CadMainWindow(QMainWindow):
         self._log(
             f"[...] Connecting to SOLIDWORKS 2023 COM (mode={req.reconstruction_mode}, thicken={req.thicken_mm:.2f} mm)..."
         )
-        self.tabs.setCurrentIndex(3)
+        self.tabs.setCurrentIndex(4)
 
         self._sw_worker = SolidWorksWorker(self.ref_set, req, self.workspace)
         self._sw_worker.finished_ok.connect(self._on_sw_done)
@@ -475,6 +561,11 @@ class Mesh2CadMainWindow(QMainWindow):
         if res.warnings:
             self._log(f"     Warnings: {res.warnings}")
 
+        if res.cad_inspection_stl_path:
+            self.cad_verify_stl_path = res.cad_inspection_stl_path
+            self.btn_inspect.setEnabled(True)
+            self._on_run_inspection()
+
         if res.reconstruction_mode_used != "sketches_only" and res.solid_body_count == 0 and res.sheet_body_count == 0:
             QMessageBox.warning(
                 self,
@@ -486,13 +577,60 @@ class Mesh2CadMainWindow(QMainWindow):
                 f"Warnings: {res.warnings}",
             )
         else:
+            insp_line = f"\n{self.inspection_report.summary}" if self.inspection_report else ""
             QMessageBox.information(
                 self,
                 "SOLIDWORKS Build Complete",
                 f"Mode: {res.reconstruction_mode_used}\n"
                 f"Solid Bodies: {res.solid_body_count} | Surface Bodies: {res.sheet_body_count}\n"
-                f"Saved & verified .SLDPRT:\n{res.output_sldprt_path}",
+                f"Saved & verified .SLDPRT:\n{res.output_sldprt_path}{insp_line}",
             )
+
+    def _on_run_inspection(self) -> None:
+        mesh_ref = self.aligned_mesh or self.current_mesh
+        if mesh_ref is None or not self.cad_verify_stl_path or self.workspace is None:
+            return
+        tol_mm = self.spn_inspect_tol.value()
+        try:
+            rep = inspect_cad_vs_mesh(
+                mesh_ref,
+                reference_mesh_path=self.aligned_mesh_path or self.intake_path or "memory",
+                cad_mesh_path=self.cad_verify_stl_path,
+                tolerance_mm=tol_mm,
+                workspace=self.workspace,
+            )
+            self.inspection_report = rep
+            lines = [
+                f"=== Mesh-to-CAD Deviation Report ({'PASS' if rep.passed else 'CHECK'}) ===",
+                f"Reference Mesh: {rep.reference_mesh_path}",
+                f"CAD Verification STL: {rep.cad_mesh_path}",
+                f"Sample Points: {rep.sample_count:,} | Target Tolerance: {rep.tolerance_mm:.3f} mm",
+                "",
+                f"Mean Abs Deviation : {rep.mean_abs_deviation_mm:.4f} mm",
+                f"RMS Error          : {rep.rms_error_mm:.4f} mm",
+                f"Median Deviation   : {rep.median_deviation_mm:.4f} mm",
+                f"P95 Deviation      : {rep.p95_deviation_mm:.4f} mm",
+                f"Max Deviation      : {rep.max_deviation_mm:.4f} mm",
+                f"Within Tolerance   : {rep.within_tolerance_fraction * 100:.2f}%",
+                "",
+                f"Mesh BBox (mm)     : {rep.bbox_mesh_mm[0]:.2f} x {rep.bbox_mesh_mm[1]:.2f} x {rep.bbox_mesh_mm[2]:.2f}",
+                f"CAD  BBox (mm)     : {rep.bbox_cad_mm[0]:.2f} x {rep.bbox_cad_mm[1]:.2f} x {rep.bbox_cad_mm[2]:.2f}",
+                f"BBox Delta (mm)    : ({rep.bbox_delta_mm[0]:+.2f}, {rep.bbox_delta_mm[1]:+.2f}, {rep.bbox_delta_mm[2]:+.2f})",
+                f"Surface Area (mm^2): Mesh={rep.area_mesh_mm2:,.1f} | CAD={rep.area_cad_mm2:,.1f}",
+                "",
+                "3D Heatmap Legend: Green <= Tol | Yellow <= 2x Tol | Red > 2x Tol",
+            ]
+            self.txt_inspection.setPlainText("\n".join(lines))
+            self._refresh_3d_view(
+                mesh_ref,
+                self.ref_set,
+                heatmap_npz=rep.heatmap_data_path,
+                tol_mm=tol_mm,
+            )
+            self._log(f"[INSPECT] {rep.summary}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Inspection Error", str(exc))
+            self._log(f"[ERROR] Inspection failed: {exc}")
 
     def _on_sw_failed(self, err: str) -> None:
         self.btn_build_sw.setEnabled(True)

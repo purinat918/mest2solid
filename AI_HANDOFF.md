@@ -24,7 +24,7 @@ Generated via `samples/generate_fiberglass_suite.py`:
 ---
 
 ## 2. Current Status Snapshot (Updated: 2026-12-07)
-- **Current Version:** `v0.2.2` (True-Flat `z_up_pca` + Edge-Flush `0.3%` Slicing + Surface/Solid Working)
+- **Current Version:** `v0.3.0` (3D Scan Smoothing + Rewind + Auto-Axis + Surface/Solid + CAD Deviation Inspection & 3D Heatmap)
 - **Git Remote:** `https://github.com/purinat918/mest2solid.git` (`main` branch; local repo `user.email = purinat918@gmail.com`)
 - **Verified Environment:**
   - OS: Windows 11 Pro 64-bit (`10.0.26100`), Intel UHD Graphics 620
@@ -32,27 +32,27 @@ Generated via `samples/generate_fiberglass_suite.py`:
   - CAD: **SOLIDWORKS 2023 SP5.0 (`31.5.0.0052`)**, active FlexNet license + ScanTo3D (`swngre.dll` loadable via COM)
 
 ### Verified 5-Level Fiberglass Test Status
-- **Level 1 (`Hood Scoop`, open shell):** `z_up_pca` + auto `Axis=X` (`surface_thicken` 3 mm) -> **1 Solid Body (`72,790 mm^3`) PASSED (edge-to-edge)**
-- **Level 2 (`Hydrofoil Fin`, closed airfoil):** `z_up_pca` + auto `Axis=Z` (`solid_loft`) -> **1 Solid Body (`181,388 mm^3`) PASSED (`0.48..159.52 mm` edge-to-edge)**
-- **Level 3 (`Fender Flare`, 180-deg wheel arch):** Straight X planes split arch legs into 2 disconnected contours at ends -> needs **Radial/Polar slicing or Multi-Contour Loft (`TASK-01`)**
-- **Level 4 (`Noisy Shin Guard`, open scan w/ debris+hole):** Creates 1 Surface Sheet cleanly; `Thicken 3mm` needs higher smoothing (`curve_fit_tolerance_mm >= 0.25`) to avoid 0.12 mm ripple self-intersection
-- **Level 5 (`Twin-Channel Diffuser`, multi-component):** Currently lofts primary `_C01` contour only (base plate `223,700 mm^3`); secondary `_C02` circles & thin parallel strake fins require **Multi-Component Split (`TASK-01`)** + **Multi-Contour Loft (`_C02`, `_C03`...)**!
+- **Level 1 (`Hood Scoop`, open shell):** `z_up_pca` + auto `Axis=X` (`surface_thicken` 3 mm) -> **1 Solid Body (`72,790 mm^3`) + Inspection PASSED**
+- **Level 2 (`Hydrofoil Fin`, closed airfoil):** `z_up_pca` + auto `Axis=Z` (`solid_loft`) -> **1 Solid Body (`181,388 mm^3`) + Inspection PASSED (`mean < 0.5 mm`)**
+- **Level 3 (`Fender Flare`, 180-deg wheel arch):** Straight X planes split arch legs into 2 disconnected contours -> needs **Boundary Curves + Spine-Normal / Radial Slicing (`TASK-01`)**
+- **Level 4 (`Noisy Shin Guard`, open scan w/ debris+hole):** `smooth_iters=5` + `surface_thicken` 3 mm -> **1 Solid Body (`95,062 mm^3`), `Mean=0.691 mm` (`84.0%` <= `0.6 mm`); `Max=19.5 mm` flags skipped oblique end & hole**
+- **Level 5 (`Twin-Channel Diffuser`, multi-component):** Currently lofts primary `_C01` contour only (base plate `223,700 mm^3`); secondary `_C02` circles & thin parallel strake fins require **Multi-Component Split + Multi-Contour Loft (`TASK-02`)**
 
 ### Module Progress Tracker (Systems 01–12)
 | System | Module | Status | Implementation File |
 |---|---|---|---|
 | **01 File Intake** | STL/OBJ/PLY/3MF, STEP/IGES detect, SHA-256, non-destructive copy | **DONE (v0.1.0)** | `src/mesh2cad/intake.py` |
 | **02 Mesh Analyzer** | BBox, quality, dihedral curvature, planar/cyl candidate hints | **DONE (v0.1.0)** | `src/mesh2cad/analyzer.py` |
-| **03 Mesh Prep** | Clean, repair, fill holes, `z_up_pca` / `pca` alignment | **DONE (v0.1.0)** | `src/mesh2cad/prep.py` |
+| **03 Mesh Prep** | Clean, debris filter, boundary-pinned Taubin smooth, `z_up_pca`/`pca` | **DONE (v0.3.0)** | `src/mesh2cad/prep.py` |
 | **04 AI Planner** | Deterministic primitive hints done; LLM/MCP planner pending | **PARTIAL** | `src/mesh2cad/analyzer.py` |
-| **05 Reference Gen** | Uniform + adaptive slicing, seam/dir alignment, circle & B-spline fit | **DONE (v0.2.0)** | `src/mesh2cad/reference.py` |
+| **05 Reference Gen** | Adaptive slicing (`0.3%` margin), auto-axis, seam align, circle & spline | **DONE (v0.2.2)** | `src/mesh2cad/reference.py` |
 | **06 CAD Sketch Gen** | Early-bound SW 2023 COM: Planes, 2D Sketches, 3D Curves, `.SLDPRT` | **DONE (v0.1.0)** | `src/mesh2cad/sw_bridge.py` |
-| **07 Surface Gen** | `InsertLoftRefSurface2` across aligned profiles (`LOFT_SURFACE_001`) | **DONE (v0.2.0)** | `src/mesh2cad/sw_bridge.py` |
-| **08 Surface Repair** | Multi-patch gap detection & `InsertSewRefSurface` Knit | **TODO (v0.3.x)** | — |
+| **07 Surface Gen** | `InsertLoftRefSurface2` with tangency & grazing-end fallback | **DONE (v0.2.1)** | `src/mesh2cad/sw_bridge.py` |
+| **08 Surface Repair** | Multi-patch gap detection, Boundary/Trim & `InsertSewRefSurface` | **TODO (TASK-01)** | — |
 | **09 Solid Gen** | Closed `InsertProtrusionBlend2` + Open-shell `FeatureBossThicken` | **DONE (v0.2.0)** | `src/mesh2cad/sw_bridge.py` |
-| **10 Inspection** | Mesh-to-CAD signed deviation & color heatmap | **TODO (Next: v0.3.0)** | — |
+| **10 Inspection** | Exact Mesh-to-CAD distance (`Mean/RMS/P95/Max`), BBox delta & 3D Heatmap | **DONE (v0.3.0)** | `src/mesh2cad/inspection.py` |
 | **11 Mold Design** | Draft, Parting Line, Shrinkage, Core/Cavity (gated) | **TODO (Future)** | — |
-| **12 Export & Delivery** | 10-folder workspace + `.SLDPRT` done; STEP/IGES/PDF report pending | **PARTIAL** | `src/mesh2cad/project.py` |
+| **12 Export & Delivery** | 10-folder workspace, checkpoints, `.SLDPRT`; STEP/IGES/PDF pending | **PARTIAL** | `src/mesh2cad/project.py` |
 
 ---
 
@@ -65,6 +65,7 @@ Generated via `samples/generate_fiberglass_suite.py`:
 6. **STL Triangle Soup:** `trimesh.load(..., process=False)` keeps 3 vertices per triangle with 0 adjacency; weld exact coincident vertices onto a topology copy before checking `is_watertight`, curvature, or primitives.
 7. **Loft & Solid Selection Marks:** `InsertLoftRefSurface2` and `InsertProtrusionBlend2` fail silently if you only call `SelectByID2(..., "SKETCH", 0,0,0)`. You MUST select `ISketchSegment` objects obtained from `ISketch.GetSketchSegments()` using `seg.Select4(append, sel_data)` with `sel_data.Mark = 1`.
 8. **Thicken Selection:** `FeatureBossThicken` requires selecting the `SURFACEBODY` by its `IBody2.Name` via `ext.SelectByID2(body.Name, "SURFACEBODY", 0,0,0, False, 1, None, 0)` (not `IBody2.Select2(..., None)`).
+9. **STL Export Origin:** When exporting verification STL via `SaveAs3`, SOLIDWORKS translates coordinates into positive space by default unless `sw.SetUserPreferenceToggle(c.swSTLDontTranslateToPositive, True)` is set!
 
 ---
 
@@ -81,14 +82,15 @@ cd C:\Users\User\.gemini\antigravity\scratch\mesh2cad
 
 ## 5. Atomic Next-Task Queue (Pick ONE Small Task Per Session)
 Keep each task scoped to **1 module + tests + docs update** so it never exhausts tokens:
-- **[TASK-01 | v0.3.0]** **Multi-Contour & Multi-Body Loft (`Level 5` Diffuser Fix):**
-  1. In `sw_bridge.py`: Loft secondary contour tracks (`_C02`, `_C03`...) when present across `>= 2` planes instead of only `_C01`.
-  2. In `reference.py` / `cli.py`: Support `mesh.split()` component decomposition so disconnected/multi-branch parts (like Level 5 base + 4 strake fins + rear lip) slice each component along its own best axis and merge/boolean in SOLIDWORKS.
-- **[TASK-02 | v0.3.1]** Add `src/mesh2cad/inspection.py` (Mesh-to-CAD deviation between SOLIDWORKS body `IBody2.GetTessellation` / STEP and `01_Original_Mesh` via `cKDTree` -> Mean/RMS/Max/P95 mm) + green/yellow/red heatmap in `ui.py`.
-- **[TASK-03 | v0.4.0]** Export `.STEP` / `.IGES` into `09_Export/` alongside `.SLDPRT`, plus End-Cap Planar Faces + `InsertSewRefSurface(TryToFormSolid=True)` for hollow closed-boundary shells.
-- **[TASK-04 | v0.5.0]** Parametric Extrude/Revolve builder for detected `plane` / `cylinder_candidate` (`test_a_flanged_cylinder.stl`).
-- **[TASK-05 | v0.6.0]** Expose pipeline as local MCP Server tools + AI Reconstruction Plan approval workflow.
-- **[TASK-06 | v0.7.0]** Add Fiberglass Layup Mold Assistant (`MoldUndercutDetect2`, `IScaleFeatureData`, Parting Line & Core/Cavity gated flow).
+- **[TASK-01 | v0.4.0]** **Angled/Swept Edge & Front-Back Boundary Surfacing (`Level 3` & `Level 4` Edges):**
+  1. Extract open 3D boundary edge loops + centerline spine (`reference.py`) to build custom spine-normal planes (`CreatePlaneThru3Points`) so tilted edges aren't clipped.
+  2. Support 2-direction Boundary Surface (`InsertNetBlend2`) or Oversize Loft + Boundary Trim (`InsertSurfaceTrim`).
+- **[TASK-02 | v0.4.1]** **Multi-Contour & Multi-Body Loft (`Level 5` Diffuser Fix):**
+  1. Loft secondary contour tracks (`_C02`, `_C03`...) in `sw_bridge.py` and decompose disconnected components (`mesh.split()`).
+- **[TASK-03 | v0.5.0]** Export `.STEP` / `.IGES` into `09_Export/` alongside `.SLDPRT`, plus End-Cap Planar Faces + `InsertSewRefSurface(TryToFormSolid=True)`.
+- **[TASK-04 | v0.6.0]** Parametric Extrude/Revolve builder for detected `plane` / `cylinder_candidate`.
+- **[TASK-05 | v0.7.0]** Expose pipeline as local MCP Server tools + AI Reconstruction Plan approval workflow.
+- **[TASK-06 | v0.8.0]** Add Fiberglass Layup Mold Assistant (`MoldUndercutDetect2`, `IScaleFeatureData`, Parting Line & Core/Cavity gated flow).
 
 ---
 

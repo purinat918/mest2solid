@@ -5,9 +5,10 @@
 
 ---
 
-## สถานะการพัฒนาล่าสุด (Current Status: `v0.2.1` — Mesh → Auto-Axis Sketch → Surface → Solid Working)
+## สถานะการพัฒนาล่าสุด (Current Status: `v0.3.0` — Mesh → Auto-Axis → Surface/Solid + CAD Deviation Inspection)
 - **GitHub Repository:** `https://github.com/purinat918/mest2solid.git` (`main`)
-- **ข้อจำกัดที่ทราบใน `v0.2.1`:** ชิ้นงานหลายชิ้น/หลายกิ่งแยกส่วน (เช่น `Level 5 Twin-Channel Diffuser`) จะสร้าง Solid ให้เฉพาะ Contour หลัก (`_C01`) ต่อรอบ ยังไม่ Loft Contour รอง (`_C02`, ครีบย่อย) พร้อมกัน (อยู่ในคิวงานถัดไป `TASK-01` ของ [AI_HANDOFF.md](AI_HANDOFF.md))
+- **ความสามารถหลักล่าสุด (`v0.3.0`):** เพิ่ม `Scan Smooth` (Taubin ลด Noise โดยล็อกขอบ), ปุ่มย้อนกลับต้นฉบับ (`Rewind to Original`), และ **ระบบตรวจความคลาดเคลื่อน Mesh-to-CAD (`Mean/RMS/P95/Max mm` + Heatmap 3D)**
+- **ข้อจำกัดที่ทราบใน `v0.3.0`:** งานขอบเฉียง/โค้งตัว U (เช่น `Level 3`) และงานหลายชิ้นประกอบกัน (เช่น `Level 5`) ยังรออัปเกรด Custom Spine-Normal/Boundary Trim (`TASK-01`) และ Multi-Contour (`TASK-02`) ใน [AI_HANDOFF.md](AI_HANDOFF.md)
 
 > **สำหรับ AI Agent ที่เข้ามาทำต่อ:** โปรดอ่าน [AI_HANDOFF.md](AI_HANDOFF.md) และ [CHANGELOG.md](CHANGELOG.md) ก่อนเริ่มแก้โค้ด เพื่อรับทราบสถาปัตยกรรม ปัญหา COM ที่แก้แล้ว และคิวงานถัดไปโดยไม่เปลือง Token
 
@@ -15,16 +16,16 @@
 |---|---|---|---|
 | **01 File Intake** | Import STL/OBJ/PLY/3MF, แยกแยะ STEP/IGES, SHA-256, Unit Warning | **เสร็จแล้ว (`v0.1.0`)** | `src/mesh2cad/intake.py` |
 | **02 Mesh Analyzer** | BBox, Stats, Open/Non-manifold, Curvature, Plane/Cylinder Hints | **เสร็จแล้ว (`v0.1.0`)** | `src/mesh2cad/analyzer.py` |
-| **03 Mesh Preparation** | Clean, Repair, Hole Fill, Alignment (`z_up_pca`, `pca`) | **เสร็จแล้ว (`v0.1.0`)** | `src/mesh2cad/prep.py` |
+| **03 Mesh Preparation** | Clean, Filter Noise, Boundary-Pinned Taubin Smooth, Align | **เสร็จแล้ว (`v0.3.0`)** | `src/mesh2cad/prep.py` |
 | **04 Geometry & AI Planner** | Rule-based strategy done; LLM/MCP approval planner pending | **บางส่วน** | `src/mesh2cad/analyzer.py` |
-| **05 Reference Generator** | Uniform & Adaptive slicing, Seam Alignment, Circle & B-Spline fit | **เสร็จแล้ว (`v0.2.0`)** | `src/mesh2cad/reference.py` |
+| **05 Reference Generator** | Adaptive slicing (`0.3%` margin), Auto-Axis, Seam Align, Circle/Spline | **เสร็จแล้ว (`v0.2.2`)** | `src/mesh2cad/reference.py` |
 | **06 CAD Sketch Generator** | Early-bound SOLIDWORKS 2023 COM: Planes, 2D Sketches, 3D Curves | **เสร็จแล้ว (`v0.1.0`)** | `src/mesh2cad/sw_bridge.py` |
-| **07 Surface Generator** | Lofted Surface (`InsertLoftRefSurface2`) จาก Sketch อัตโนมัติ | **เสร็จแล้ว (`v0.2.0`)** | `src/mesh2cad/sw_bridge.py` |
-| **08 Surface Repair** | Multi-patch gap detection & Knit (`InsertSewRefSurface`) | **รอดำเนินการ (`v0.3.x`)** | — |
+| **07 Surface Generator** | Lofted Surface (`InsertLoftRefSurface2`) + fallback | **เสร็จแล้ว (`v0.2.1`)** | `src/mesh2cad/sw_bridge.py` |
+| **08 Surface Repair** | Boundary Trim (`InsertSurfaceTrim`) & Knit (`InsertSewRefSurface`) | **รอดำเนินการ (`TASK-01`)** | — |
 | **09 Solid Generator** | Closed Solid Loft + Open-Shell `FeatureBossThicken` (FRP wall) | **เสร็จแล้ว (`v0.2.0`)** | `src/mesh2cad/sw_bridge.py` |
-| **10 CAD Inspection** | Mesh-to-CAD Deviation Metrics & 3D Color Heatmap | **รอดำเนินการ (`v0.3.0`)** | — |
+| **10 CAD Inspection** | Exact Mesh-to-CAD Deviation Metrics & 3D Green/Yellow/Red Heatmap | **เสร็จแล้ว (`v0.3.0`)** | `src/mesh2cad/inspection.py` |
 | **11 Mold Design Assistant** | Draft, Parting Line, Shrinkage, Core & Cavity | **รอดำเนินการ (อนาคต)** | — |
-| **12 Export & Delivery** | 10-folder workspace + `.SLDPRT` done; STEP/IGES/PDF pending | **บางส่วน** | `src/mesh2cad/project.py` |
+| **12 Export & Delivery** | 10-folder workspace, checkpoints, `.SLDPRT`; STEP/IGES/PDF pending | **บางส่วน** | `src/mesh2cad/project.py` |
 
 ---
 

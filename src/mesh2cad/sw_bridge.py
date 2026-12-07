@@ -563,6 +563,26 @@ def build_solidworks_part(
         if request.save_copy:
             save_opts |= c.swSaveAsOptions_Copy
         err_code = doc.SaveAs3(str(out_path), c.swSaveAsCurrentVersion, save_opts)
+
+        # Export high-res binary STL in mm for automated Mesh-to-CAD Deviation Inspection
+        cad_verify_stl: Path | None = None
+        if request.export_inspection_stl:
+            sh_now, sol_now = _body_counts(part, c)
+            if (sh_now + sol_now) > 0:
+                if workspace is not None:
+                    insp_stl = workspace.subdir("07_Inspection") / f"{out_path.stem}_verify.stl"
+                else:
+                    insp_stl = out_path.with_name(f"{out_path.stem}_verify.stl")
+                if insp_stl.exists():
+                    insp_stl.unlink()
+                sw.SetUserPreferenceIntegerValue(c.swExportStlUnits, c.swMM)
+                sw.SetUserPreferenceToggle(c.swSTLBinaryFormat, True)
+                sw.SetUserPreferenceToggle(c.swSTLDontTranslateToPositive, True)
+                sw.SetUserPreferenceIntegerValue(c.swSTLQuality, c.swSTLQuality_Fine)
+                stl_err = doc.SaveAs3(str(insp_stl), c.swSaveAsCurrentVersion, c.swSaveAsOptions_Silent)
+                if stl_err == 0 and insp_stl.exists():
+                    cad_verify_stl = insp_stl
+
         sw.CloseDoc(doc.GetTitle())
 
         if err_code != 0 or not out_path.exists():
@@ -616,6 +636,7 @@ def build_solidworks_part(
         solidworks_revision=sw_rev,
         document_title=doc_title,
         output_sldprt_path=str(out_path),
+        cad_inspection_stl_path=str(cad_verify_stl) if cad_verify_stl else None,
         file_exists=out_path.exists(),
         file_size_bytes=out_path.stat().st_size if out_path.exists() else 0,
         verified_reopen=verified_reopen,
