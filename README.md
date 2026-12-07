@@ -1,0 +1,86 @@
+# Mesh2CAD AI Workshop
+
+> **เป้าหมายของระบบ (Project Goal):**
+> สร้างระบบ Desktop Engineering Automation สำหรับ **Reverse Engineering & Mold Design** บน Windows + SOLIDWORKS ที่รับไฟล์ 3D Mesh (`.stl`, `.obj`, `.ply`, `.3mf`) มาวิเคราะห์คุณภาพ ตรวจรูปทรงทางเรขาคณิต สร้างหน้าตัด/เส้นอ้างอิงอัตโนมัติ สร้าง Surface/Solid จริงใน SOLIDWORKS ตรวจความคลาดเคลื่อน (Mesh-to-CAD Deviation) และต่อยอดสู่การออกแบบแม่พิมพ์ (Draft, Parting Line, Core/Cavity) โดยให้ AI ช่วยวางแผนและมนุษย์ตรวจสอบในจุดสำคัญ
+
+---
+
+## สถานะการพัฒนาล่าสุด (Current Status: `v0.1.0` — MVP Working)
+
+> **สำหรับ AI Agent ที่เข้ามาทำต่อ:** โปรดอ่าน [AI_HANDOFF.md](AI_HANDOFF.md) และ [CHANGELOG.md](CHANGELOG.md) ก่อนเริ่มแก้โค้ด เพื่อรับทราบสถาปัตยกรรม ปัญหา COM ที่แก้แล้ว และคิวงานถัดไปโดยไม่เปลือง Token
+
+| ระบบ (System) | ขอบเขตงาน | สถานะ | โมดูลหลัก |
+|---|---|---|---|
+| **01 File Intake** | Import STL/OBJ/PLY/3MF, แยกแยะ STEP/IGES, SHA-256, Unit Warning | **เสร็จแล้ว (MVP)** | `src/mesh2cad/intake.py` |
+| **02 Mesh Analyzer** | BBox, Stats, Open/Non-manifold, Curvature, Plane/Cylinder Hints | **เสร็จแล้ว (MVP)** | `src/mesh2cad/analyzer.py` |
+| **03 Mesh Preparation** | Clean, Repair, Hole Fill, Alignment (`z_up_pca`, `pca`) | **เสร็จแล้ว (MVP)** | `src/mesh2cad/prep.py` |
+| **04 Geometry & AI Planner** | Rule-based strategy done; LLM/MCP approval planner pending | **บางส่วน** | `src/mesh2cad/analyzer.py` |
+| **05 Reference Generator** | Uniform & Adaptive slicing, Contours, Circle & B-Spline fitting | **เสร็จแล้ว (MVP)** | `src/mesh2cad/reference.py` |
+| **06 CAD Sketch Generator** | Early-bound SOLIDWORKS 2023 COM: Planes, 2D Sketches, 3D Curves, `.SLDPRT` | **เสร็จแล้ว (MVP)** | `src/mesh2cad/sw_bridge.py` |
+| **07 Surface Generator** | Loft / Boundary / Extrude / Revolve / Fill Surfaces | **รอดำเนินการ (v0.2.0)** | — |
+| **08 Surface Repair** | Gap Detection, `InsertSewRefSurface` Knit | **รอดำเนินการ (v0.2.0+)** | — |
+| **09 Solid Generator** | Watertight Solid Body & Feature Tree check | **รอดำเนินการ (v0.3.0)** | — |
+| **10 CAD Inspection** | Mesh-to-CAD Deviation Metrics & 3D Color Heatmap | **รอดำเนินการ (v0.4.0)** | — |
+| **11 Mold Design Assistant** | Draft, Parting Line, Shrinkage, Core & Cavity | **รอดำเนินการ (v0.6.0+)** | — |
+| **12 Export & Delivery** | 10-folder workspace + `.SLDPRT` done; STEP/IGES/PDF pending | **บางส่วน** | `src/mesh2cad/project.py` |
+
+---
+
+## Verified Environment
+- **OS:** Windows 11 Pro 64-bit (Build 26100)
+- **Python:** `3.13.4` (`.venv` isolated environment)
+- **CAD:** SOLIDWORKS 2023 SP5.0 (`31.5.0.0052`) พร้อม Active FlexNet License & ScanTo3D (`swngre.dll`)
+- **Architecture:** Hybrid Python Geometry Kernel (`trimesh` / `numpy` / `scipy` / `shapely` / `networkx`) + Early-Bound SOLIDWORKS 2023 COM (`pywin32`) + PySide6/PyVista Desktop UI
+
+---
+
+## Installation & Quick Usage
+
+### 1. ติดตั้งแบบ Editable (ใน `.venv`)
+```powershell
+cd C:\Users\User\.gemini\antigravity\scratch\mesh2cad
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+```
+
+### 2. เปิดโปรแกรม Desktop UI
+```powershell
+.\.venv\Scripts\python.exe -m mesh2cad.ui
+```
+
+### 3. รัน CLI (Mesh → Reference Curves → SOLIDWORKS `.SLDPRT`)
+```powershell
+.\.venv\Scripts\python.exe samples\generate_samples.py
+.\.venv\Scripts\python.exe -m mesh2cad.cli run samples\test_b_lofted_duct.stl --project .\runs\duct_demo --axis Z --sections 8 --strategy adaptive --3d-curves
+```
+
+### 4. รันชุดทดสอบ
+```powershell
+# ทดสอบเฉพาะ Python Geometry & Pipeline (เร็ว ~7 วินาที)
+.\.venv\Scripts\python.exe -m pytest -v -m "not solidworks"
+
+# ทดสอบทั้งหมดรวม SOLIDWORKS 2023 COM จริง (~57 วินาที)
+.\.venv\Scripts\python.exe -m pytest -v
+```
+
+---
+
+## เอกสารในโปรเจกต์
+- [AI_HANDOFF.md](AI_HANDOFF.md) — สรุปสถานะสำหรับ AI Agent ตัวถัดไป (อ่านก่อนแก้โค้ด)
+- [CHANGELOG.md](CHANGELOG.md) — บันทึกประวัติการอัปเดตและสิ่งที่เพิ่ม/แก้ไขในแต่ละเวอร์ชัน Git
+- [docs/USER_GUIDE_TH.md](docs/USER_GUIDE_TH.md) — คู่มือการใช้งานภาษาไทย (UI & CLI)
+- [docs/FEASIBILITY_AND_ARCHITECTURE.md](docs/FEASIBILITY_AND_ARCHITECTURE.md) — ผลวิเคราะห์ความเป็นไปได้และสถาปัตยกรรม Hybrid 3 ชั้น
+- [docs/API.md](docs/API.md) — เอกสาร API ของแต่ละโมดูล
+
+---
+
+## Project Folder Layout (Non-Destructive)
+- `01_Original_Mesh/` — สำเนาต้นฉบับ (ห้ามแก้ไขทับ)
+- `02_Cleaned_Mesh/` — `cleaned_mesh.stl`, `aligned_mesh.stl`, `prep_report.json`
+- `03_Analysis/` — `intake_record.json`, `analysis_report.json`, preview image
+- `04_Reference_Curves/` — `reference_curves_<AXIS>.json`
+- `05_Surface/` — พื้นที่สำหรับ Surface (Phase 5)
+- `06_Solid/` — ไฟล์ `.SLDPRT` ที่สร้างและเปิดตรวจซ้ำจาก SOLIDWORKS
+- `07_Inspection/` — พื้นที่สำหรับ Deviation Reports (Phase 8)
+- `08_Mold/` — พื้นที่สำหรับงานแม่พิมพ์ (Phase 9)
+- `09_Export/` — STEP / IGES / STL exports
+- `10_Reports/` — `solidworks_build_report.json`, `transaction_log.jsonl`, `backups/`

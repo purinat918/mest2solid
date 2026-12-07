@@ -1,0 +1,78 @@
+"""Tests for System 03 (Mesh Preparation) and System 05 (Reference Curves)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import trimesh
+
+from mesh2cad.intake import intake_file
+from mesh2cad.models import ToleranceProfile
+from mesh2cad.prep import prepare_mesh
+from mesh2cad.project import ProjectWorkspace
+from mesh2cad.reference import generate_reference_curves
+
+
+def test_prep_preserves_original_and_aligns_z0(tmp_path: Path) -> None:
+    stl_src = tmp_path / "tilted_box.stl"
+    box = trimesh.creation.box(extents=[50.0, 20.0, 10.0])
+    R = trimesh.transformations.rotation_matrix(np.radians(25.0), [1.0, 1.0, 0.0])
+    box.apply_transform(R)
+    box.apply_translation([12.0, -7.0, 30.0])
+    box.export(str(stl_src))
+    orig_bytes = stl_src.read_bytes()
+
+    ws = ProjectWorkspace(tmp_path / "proj_prep")
+    rec, mesh = intake_file(stl_src, workspace=ws, unit_confirmed=True, generate_preview=False)
+    assert mesh is not None
+
+    aligned, prep_rep = prepare_mesh(
+        mesh,
+        original_mesh_path=rec.original_copy_path,
+        workspace=ws,
+        alignment="z_up_pca",
+        seat_on_z0=True,
+    )
+
+    # Original file must be untouched
+    assert Path(rec.original_copy_path).read_bytes() == orig_bytes
+    assert Path(prep_rep.cleaned_mesh_path).exists()
+    assert Path(prep_rep.aligned_mesh_path).exists()
+    assert abs(prep_rep.bounding_box_after_mm.min_xyz_mm[2]) < 1e-4
+    # Longest dimension aligns along X
+    dims = prep_rep.bounding_box_after_mm.dimensions_mm
+    assert abs(dims[0] - 50.0) < 0.2
+
+
+def test_adaptive_sections_and_circle_spline_fit(tmp_path: Path) -> None:
+    # Stepped cylinder: radius 25 for z in [0,15], radius 12 for z in [15,40]
+    ws = ProjectWorkspace(tmp_path / "proj_slice")
+    ws.initialize()
+    c1 = trimesh.creation.cylinder(radius=25.0, height=15.0, sections=64)
+    c1.apply_translation([0.0, 0.0, 7.5])
+    c2 = trimesh.creation.cylinder(radius=12.0, height=25.0, sections=64)
+    c2.apply_translation([0.0, 0.0, 27.5])
+    part = trimesh.util.concatenate([c1, c2])
+    mesh_path = ws.subdir("02_Cleaned_Mesh") / "stepped.stl"
+    part.export(str(mesh_path))
+
+    refs = generate_reference_curves(
+        part,
+        source_mesh_path=mesh_path,
+        workspace=ws,
+        axis="Z",
+        num_sections=8,
+        strategy="adaptive",
+        tolerances=ToleranceProfile(curve_fit_tolerance_mm=0.1),
+    )
+
+    assert refs.total_planes == 8
+    assert refs.total_curves >= 8
+    assert any(c.primitive_fit == "circle" for c in refs.curves)
+    for c in refs.curves:
+        assert c.is_closed is True
+        assert c.fit_max_error_mm < 0.5
+        if c.primitive_fit == "circle":
+            assert c.circle_radius_mm is not None
+            assert abs(c.circle_radius_mm - 25.0) < 0.3 or abs(c.circle_radius_mm - 12.0) < 0.3
