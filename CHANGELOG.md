@@ -5,9 +5,28 @@ Every Git push / version bump MUST append what was **Added**, **Changed**, **Fix
 ---
 
 ## [Unreleased]
-### Planned Next (v0.2.0 — Phase 5 Surface Loft & Solid Closure)
-- Add `InsertNetBlend2` / `InsertLoftRefSurface` and `InsertSewRefSurface(TryToFormSolid=True)` in `sw_bridge.py`
-- Verify watertight Solid Body via `IBody2.Check`
+### Planned Next (v0.3.0 — Phase 8 Mesh-to-CAD Deviation Inspection)
+- Compute exact signed / unsigned Mesh-to-CAD distance (`mm`) between SOLIDWORKS body (`IBody2.GetTessellation` or exported STEP via `cadquery-ocp`) and original mesh (`scipy.spatial.cKDTree`)
+- Display Mean / RMS / Max / P95 deviation metrics & green/yellow/red 3D heatmap in PyVista UI
+
+---
+
+## [0.2.0] - 2026-12-07 — Surface Loft, Fiberglass Thicken & Solid Reconstruction
+### Added
+- **Surface Loft (`InsertLoftRefSurface2`) & Closed Solid Loft (`InsertProtrusionBlend2`)** in `src/mesh2cad/sw_bridge.py` using `ISketchSegment.Select4(..., Mark=1)`.
+- **Fiberglass Shell Thickening (`FeatureBossThicken`)**: Automatically converts open lofted shell surfaces into solid bodies with configurable laminate thickness (`thicken_mm`, default `3.0 mm`) and fallback to `Side2` if `Side1` fails.
+- **Auto Reconstruction Mode (`auto_solid`)**: Automatically picks `solid_loft` for closed contours and `surface_thicken` for open fiberglass shells, plus explicit `surface_loft`, `solid_loft`, and `sketches_only` modes in CLI (`--mode`, `--thicken-mm`) and Desktop UI.
+- **Solid Body & Mass Properties Verification**: Queries `IPartDoc.GetBodies2(swSheetBody / swSolidBody)` after reopening `.SLDPRT`, reporting `sheet_body_count`, `solid_body_count`, `solid_volume_mm3`, and `solid_surface_area_mm2`.
+- **5-Level Fiberglass Test Suite Generator (`samples/generate_fiberglass_suite.py`)**: Tailored for fiberglass sports equipment & automotive parts (`Level 1` Open Hood Scoop, `Level 2` Closed Hydrofoil Fin, `Level 3` Fender Flare Lip, `Level 4` Noisy Tilted Shin Guard Scan, `Level 5` Twin-Channel Rear Diffuser).
+- **Agent Continuity Rule (`AGENTS.md`)** and updated `CLAUDE.md` / `AI_HANDOFF.md` for mid-task checkpointing.
+
+### Fixed
+- **Contour Direction & Seam Alignment (`src/mesh2cad/reference.py`)**: Added `_align_contour_to_reference` to align open contour start-to-end orientation and closed contour seam start index across consecutive planes, preventing twisted SOLIDWORKS Lofts.
+- **Level 5 Diffuser Rear Lip Axis (`samples/generate_fiberglass_suite.py`)**: Fixed cylinder rotation axis (`[0, 1, 0]`) so the rear lip spans across X (`300 mm`).
+
+### Verified
+- `pytest -v`: **8/8 tests passed** (including real SOLIDWORKS 2023 SP5.0 `test_closed_airfoil_solid_loft_in_solidworks` and `test_open_fiberglass_shell_surface_and_thicken_in_solidworks`).
+- UI v0.2.0 smoke test passed on Windows 11 (`Mesh2CadMainWindow` with `Build Mode` & `FRP Thicken (mm)`).
 
 ---
 
@@ -25,4 +44,4 @@ Every Git push / version bump MUST append what was **Added**, **Changed**, **Fix
 ### Verified
 - `pytest -v`: **6/6 tests passed** (including real SOLIDWORKS 2023 SP5.0 `.SLDPRT` creation and feature-tree reopen verification).
 - `Mesh2CadMainWindow` UI smoke test passed on Windows 11 + Intel UHD 620.
-- CLI end-to-end verified on `test_a_flanged_cylinder.stl` (circle fit error <= `0.0129 mm`, `92,705 B` `.SLDPRT`) and `test_b_lofted_duct.stl` (B-spline fit max error `0.0520–0.0783 mm`, `144,992 B` `.SLDPRT`).
+- CLI end-to-end verified on `test_a_flanged_cylinder.stl` and `test_b_lofted_duct.stl`.

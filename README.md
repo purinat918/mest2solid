@@ -1,27 +1,27 @@
 # Mesh2CAD AI Workshop
 
 > **เป้าหมายของระบบ (Project Goal):**
-> สร้างระบบ Desktop Engineering Automation สำหรับ **Reverse Engineering & Mold Design** บน Windows + SOLIDWORKS ที่รับไฟล์ 3D Mesh (`.stl`, `.obj`, `.ply`, `.3mf`) มาวิเคราะห์คุณภาพ ตรวจรูปทรงทางเรขาคณิต สร้างหน้าตัด/เส้นอ้างอิงอัตโนมัติ สร้าง Surface/Solid จริงใน SOLIDWORKS ตรวจความคลาดเคลื่อน (Mesh-to-CAD Deviation) และต่อยอดสู่การออกแบบแม่พิมพ์ (Draft, Parting Line, Core/Cavity) โดยให้ AI ช่วยวางแผนและมนุษย์ตรวจสอบในจุดสำคัญ
+> สร้างระบบ Desktop Engineering Automation สำหรับงาน **ชิ้นส่วนไฟเบอร์กลาส (อุปกรณ์กีฬา & ชิ้นส่วนรถยนต์)** บน Windows + SOLIDWORKS 2023 โดยเน้น **รับไฟล์ 3D Mesh → สร้าง Surface → สร้างชิ้นงาน Solid** (ทั้งแบบ Solid ตัน และแบบ `Thicken Surface` ความหนาแผ่นไฟเบอร์) พร้อมรองรับการต่อยอดสู่งานแม่พิมพ์ในอนาคต โดยมี AI ช่วยวางแผนและมนุษย์ตรวจสอบในจุดสำคัญ
 
 ---
 
-## สถานะการพัฒนาล่าสุด (Current Status: `v0.1.0` — MVP Working)
+## สถานะการพัฒนาล่าสุด (Current Status: `v0.2.0` — Mesh → Sketch → Surface → Solid Working)
 
 > **สำหรับ AI Agent ที่เข้ามาทำต่อ:** โปรดอ่าน [AI_HANDOFF.md](AI_HANDOFF.md) และ [CHANGELOG.md](CHANGELOG.md) ก่อนเริ่มแก้โค้ด เพื่อรับทราบสถาปัตยกรรม ปัญหา COM ที่แก้แล้ว และคิวงานถัดไปโดยไม่เปลือง Token
 
 | ระบบ (System) | ขอบเขตงาน | สถานะ | โมดูลหลัก |
 |---|---|---|---|
-| **01 File Intake** | Import STL/OBJ/PLY/3MF, แยกแยะ STEP/IGES, SHA-256, Unit Warning | **เสร็จแล้ว (MVP)** | `src/mesh2cad/intake.py` |
-| **02 Mesh Analyzer** | BBox, Stats, Open/Non-manifold, Curvature, Plane/Cylinder Hints | **เสร็จแล้ว (MVP)** | `src/mesh2cad/analyzer.py` |
-| **03 Mesh Preparation** | Clean, Repair, Hole Fill, Alignment (`z_up_pca`, `pca`) | **เสร็จแล้ว (MVP)** | `src/mesh2cad/prep.py` |
+| **01 File Intake** | Import STL/OBJ/PLY/3MF, แยกแยะ STEP/IGES, SHA-256, Unit Warning | **เสร็จแล้ว (`v0.1.0`)** | `src/mesh2cad/intake.py` |
+| **02 Mesh Analyzer** | BBox, Stats, Open/Non-manifold, Curvature, Plane/Cylinder Hints | **เสร็จแล้ว (`v0.1.0`)** | `src/mesh2cad/analyzer.py` |
+| **03 Mesh Preparation** | Clean, Repair, Hole Fill, Alignment (`z_up_pca`, `pca`) | **เสร็จแล้ว (`v0.1.0`)** | `src/mesh2cad/prep.py` |
 | **04 Geometry & AI Planner** | Rule-based strategy done; LLM/MCP approval planner pending | **บางส่วน** | `src/mesh2cad/analyzer.py` |
-| **05 Reference Generator** | Uniform & Adaptive slicing, Contours, Circle & B-Spline fitting | **เสร็จแล้ว (MVP)** | `src/mesh2cad/reference.py` |
-| **06 CAD Sketch Generator** | Early-bound SOLIDWORKS 2023 COM: Planes, 2D Sketches, 3D Curves, `.SLDPRT` | **เสร็จแล้ว (MVP)** | `src/mesh2cad/sw_bridge.py` |
-| **07 Surface Generator** | Loft / Boundary / Extrude / Revolve / Fill Surfaces | **รอดำเนินการ (v0.2.0)** | — |
-| **08 Surface Repair** | Gap Detection, `InsertSewRefSurface` Knit | **รอดำเนินการ (v0.2.0+)** | — |
-| **09 Solid Generator** | Watertight Solid Body & Feature Tree check | **รอดำเนินการ (v0.3.0)** | — |
-| **10 CAD Inspection** | Mesh-to-CAD Deviation Metrics & 3D Color Heatmap | **รอดำเนินการ (v0.4.0)** | — |
-| **11 Mold Design Assistant** | Draft, Parting Line, Shrinkage, Core & Cavity | **รอดำเนินการ (v0.6.0+)** | — |
+| **05 Reference Generator** | Uniform & Adaptive slicing, Seam Alignment, Circle & B-Spline fit | **เสร็จแล้ว (`v0.2.0`)** | `src/mesh2cad/reference.py` |
+| **06 CAD Sketch Generator** | Early-bound SOLIDWORKS 2023 COM: Planes, 2D Sketches, 3D Curves | **เสร็จแล้ว (`v0.1.0`)** | `src/mesh2cad/sw_bridge.py` |
+| **07 Surface Generator** | Lofted Surface (`InsertLoftRefSurface2`) จาก Sketch อัตโนมัติ | **เสร็จแล้ว (`v0.2.0`)** | `src/mesh2cad/sw_bridge.py` |
+| **08 Surface Repair** | Multi-patch gap detection & Knit (`InsertSewRefSurface`) | **รอดำเนินการ (`v0.3.x`)** | — |
+| **09 Solid Generator** | Closed Solid Loft + Open-Shell `FeatureBossThicken` (FRP wall) | **เสร็จแล้ว (`v0.2.0`)** | `src/mesh2cad/sw_bridge.py` |
+| **10 CAD Inspection** | Mesh-to-CAD Deviation Metrics & 3D Color Heatmap | **รอดำเนินการ (`v0.3.0`)** | — |
+| **11 Mold Design Assistant** | Draft, Parting Line, Shrinkage, Core & Cavity | **รอดำเนินการ (อนาคต)** | — |
 | **12 Export & Delivery** | 10-folder workspace + `.SLDPRT` done; STEP/IGES/PDF pending | **บางส่วน** | `src/mesh2cad/project.py` |
 
 ---

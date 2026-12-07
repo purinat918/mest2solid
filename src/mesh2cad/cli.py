@@ -41,6 +41,10 @@ def run_mvp_pipeline(
     build_solidworks: bool = True,
     create_2d_sketches: bool = True,
     create_3d_curves: bool = False,
+    reconstruction_mode: Literal[
+        "sketches_only", "auto_solid", "surface_loft", "solid_loft", "surface_thicken"
+    ] = "auto_solid",
+    thicken_mm: float = 3.0,
     sw_visible: bool = False,
 ) -> dict:
     """Execute the full MVP pipeline: Intake -> Analyze -> Prep -> Curves -> SOLIDWORKS .SLDPRT."""
@@ -87,12 +91,14 @@ def run_mvp_pipeline(
     sw_result: SolidWorksBuildResult | None = None
     if build_solidworks:
         stem = Path(intake_rec.source_file_name).stem
-        out_prt = ws.subdir("06_Solid") / f"{stem}_reference.SLDPRT"
+        out_prt = ws.subdir("06_Solid") / f"{stem}_cad.SLDPRT"
         req = SolidWorksBuildRequest(
             output_sldprt_path=str(out_prt),
             part_unit=LengthUnit.MM,
             create_2d_sketches=create_2d_sketches,
             create_3d_reference_curves=create_3d_curves,
+            reconstruction_mode=reconstruction_mode,
+            thicken_mm=thicken_mm,
             visible=sw_visible,
         )
         sw_result = build_solidworks_part(ref_set, req, workspace=ws)
@@ -132,9 +138,12 @@ def _print_summary(result: dict, console: Console) -> None:
         f"Axis={refs.axis} ({refs.strategy}) | Planes={refs.total_planes} | Curves={refs.total_curves}",
     )
     if sw is not None:
+        vol_txt = f" | Vol={sw.solid_volume_mm3:,.1f} mm^3" if sw.solid_volume_mm3 else ""
         tbl.add_row(
             "SOLIDWORKS .SLDPRT",
-            f"Success={sw.success} | Rev={sw.solidworks_revision} | Sketches={len(sw.sketches_created)} | Curves={len(sw.curves_created)} | Size={sw.file_size_bytes:,} B | Path={sw.output_sldprt_path}",
+            f"Success={sw.success} | Mode={sw.reconstruction_mode_used} | Rev={sw.solidworks_revision} | "
+            f"Sketches={len(sw.sketches_created)} | Surfaces={sw.sheet_body_count} | Solids={sw.solid_body_count}{vol_txt} | "
+            f"Size={sw.file_size_bytes:,} B | Path={sw.output_sldprt_path}",
         )
     console.print(tbl)
 
@@ -156,6 +165,13 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--strategy", choices=["uniform", "adaptive"], default="adaptive")
     p_run.add_argument("--curve-tol", type=float, default=0.05, help="Curve fit tolerance in mm")
     p_run.add_argument("--no-sw", action="store_true", help="Skip SOLIDWORKS COM export")
+    p_run.add_argument(
+        "--mode",
+        choices=["sketches_only", "auto_solid", "surface_loft", "solid_loft", "surface_thicken"],
+        default="auto_solid",
+        help="CAD reconstruction mode in SOLIDWORKS (default: auto_solid)",
+    )
+    p_run.add_argument("--thicken-mm", type=float, default=3.0, help="Shell thickness (mm) for surface_thicken")
     p_run.add_argument("--3d-curves", dest="curves_3d", action="store_true", help="Also emit 3D XYZ reference curves")
     p_run.add_argument("--visible", action="store_true", help="Show SOLIDWORKS GUI during build")
 
@@ -182,6 +198,8 @@ def main(argv: list[str] | None = None) -> int:
         build_solidworks=not args.no_sw,
         create_2d_sketches=True,
         create_3d_curves=args.curves_3d,
+        reconstruction_mode=args.mode,
+        thicken_mm=args.thicken_mm,
         sw_visible=args.visible,
     )
     _print_summary(res, console)

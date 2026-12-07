@@ -236,6 +236,43 @@ def _stitch_segments_2d(
     return contours
 
 
+def _align_contour_to_reference(
+    pts_2d: np.ndarray,
+    is_closed: bool,
+    ref_pts_2d: np.ndarray | None,
+) -> np.ndarray:
+    """Align contour direction (open) or seam start index (closed) to prevent Loft twist."""
+    if len(pts_2d) < 2:
+        return pts_2d
+
+    if is_closed:
+        if ref_pts_2d is None or len(ref_pts_2d) == 0:
+            # Canonical deterministic start: minimum-U vertex
+            start_idx = int(np.argmin(pts_2d[:, 0]))
+        else:
+            ref_start = ref_pts_2d[0]
+            start_idx = int(np.argmin(np.linalg.norm(pts_2d - ref_start, axis=1)))
+        return np.roll(pts_2d, -start_idx, axis=0)
+
+    # Open contour: orient start->end consistently with previous plane's contour
+    if ref_pts_2d is None or len(ref_pts_2d) < 2:
+        if pts_2d[-1, 0] < pts_2d[0, 0]:
+            return pts_2d[::-1].copy()
+        return pts_2d
+
+    fwd_cost = float(
+        np.linalg.norm(pts_2d[0] - ref_pts_2d[0])
+        + np.linalg.norm(pts_2d[-1] - ref_pts_2d[-1])
+    )
+    rev_cost = float(
+        np.linalg.norm(pts_2d[-1] - ref_pts_2d[0])
+        + np.linalg.norm(pts_2d[0] - ref_pts_2d[-1])
+    )
+    if rev_cost < fwd_cost:
+        return pts_2d[::-1].copy()
+    return pts_2d
+
+
 def _try_fit_circle(
     pts_2d: np.ndarray,
     is_closed: bool,
@@ -367,6 +404,7 @@ def generate_reference_curves(
     normal, u_axis, v_axis = AXIS_BASIS[axis]
 
     curves: list[SectionCurve2D] = []
+    prev_primary_pts_2d: np.ndarray | None = None
     for p_idx, offset in enumerate(offsets, start=1):
         plane_name = f"REF_PLANE_{axis}_{p_idx:03d}"
         plane_origin = normal * float(offset)
@@ -383,6 +421,8 @@ def generate_reference_curves(
         )
 
         for c_idx, (pts_2d, is_closed) in enumerate(contours, start=1):
+            if c_idx == 1:
+                pts_2d = _align_contour_to_reference(pts_2d, is_closed, prev_primary_pts_2d)
             curve_id = f"SEC_{axis}_{p_idx:03d}_C{c_idx:02d}"
             is_circle = False
             c_center = None
@@ -426,6 +466,8 @@ def generate_reference_curves(
                 tuple(float(v) for v in (plane_origin + su * u_axis + sv * v_axis))
                 for su, sv in sampled_2d
             ]
+            if c_idx == 1:
+                prev_primary_pts_2d = np.asarray(sampled_2d, dtype=float)
 
             curves.append(
                 SectionCurve2D(

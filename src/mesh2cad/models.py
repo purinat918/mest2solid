@@ -193,13 +193,22 @@ class ReferenceCurveSet(BaseModel):
 
 
 class SolidWorksBuildRequest(BaseModel):
-    """Configuration for System 06 — CAD Sketch & Curve Generator."""
+    """Configuration for System 06/07/09 — CAD Sketch, Surface & Solid Builder."""
 
     output_sldprt_path: str
     part_unit: LengthUnit = LengthUnit.MM
     create_2d_sketches: bool = True
     create_3d_reference_curves: bool = False
     fit_circles_when_eligible: bool = True
+    reconstruction_mode: Literal[
+        "sketches_only",
+        "auto_solid",
+        "surface_loft",
+        "solid_loft",
+        "surface_thicken",
+    ] = "auto_solid"
+    thicken_mm: float = Field(default=3.0, gt=0.0)
+    thicken_direction: Literal["side1", "side2", "both"] = "side1"
     visible: bool = False
     save_copy: bool = False
 
@@ -214,9 +223,16 @@ class SolidWorksBuildResult(BaseModel):
     file_exists: bool
     file_size_bytes: int
     verified_reopen: bool
+    reconstruction_mode_used: str = "sketches_only"
     planes_created: list[str] = Field(default_factory=list)
     sketches_created: list[str] = Field(default_factory=list)
     curves_created: list[str] = Field(default_factory=list)
+    surface_features_created: list[str] = Field(default_factory=list)
+    solid_features_created: list[str] = Field(default_factory=list)
+    sheet_body_count: int = 0
+    solid_body_count: int = 0
+    solid_volume_mm3: float | None = None
+    solid_surface_area_mm2: float | None = None
     feature_tree_tail: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     error: str | None = None

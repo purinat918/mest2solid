@@ -174,15 +174,25 @@ class Mesh2CadMainWindow(QMainWindow):
         left_layout.addWidget(g_ref)
 
         # 4. SOLIDWORKS Export Group
-        g_sw = QGroupBox("4. SOLIDWORKS Automation (System 06)")
+        g_sw = QGroupBox("4. SOLIDWORKS Surface & Solid (System 06-09)")
         f_sw = QFormLayout(g_sw)
+        self.cmb_sw_mode = QComboBox()
+        self.cmb_sw_mode.addItems(
+            ["auto_solid", "surface_thicken", "solid_loft", "surface_loft", "sketches_only"]
+        )
+        self.spn_thicken_mm = QDoubleSpinBox()
+        self.spn_thicken_mm.setRange(0.2, 50.0)
+        self.spn_thicken_mm.setDecimals(2)
+        self.spn_thicken_mm.setValue(3.0)
         self.chk_2d_sketches = QCheckBox("Create 2D Sketches on Reference Planes")
         self.chk_2d_sketches.setChecked(True)
         self.chk_3d_curves = QCheckBox("Also create 3D Reference Curves")
         self.chk_sw_visible = QCheckBox("Show SOLIDWORKS window during build")
-        self.btn_build_sw = QPushButton("Send to SOLIDWORKS & Save .SLDPRT")
+        self.btn_build_sw = QPushButton("Build Surface / Solid in SOLIDWORKS (.SLDPRT)")
         self.btn_build_sw.setEnabled(False)
         self.btn_build_sw.clicked.connect(self._on_build_solidworks)
+        f_sw.addRow("Build Mode:", self.cmb_sw_mode)
+        f_sw.addRow("FRP Thicken (mm):", self.spn_thicken_mm)
         f_sw.addRow("", self.chk_2d_sketches)
         f_sw.addRow("", self.chk_3d_curves)
         f_sw.addRow("", self.chk_sw_visible)
@@ -422,16 +432,20 @@ class Mesh2CadMainWindow(QMainWindow):
         if self.ref_set is None or self.workspace is None:
             return
         stem = Path(self.intake_path).stem if self.intake_path else "mesh2cad_part"
-        out_prt = self.workspace.subdir("06_Solid") / f"{stem}_reference.SLDPRT"
+        out_prt = self.workspace.subdir("06_Solid") / f"{stem}_cad.SLDPRT"
         req = SolidWorksBuildRequest(
             output_sldprt_path=str(out_prt),
             part_unit=LengthUnit.MM,
             create_2d_sketches=self.chk_2d_sketches.isChecked(),
             create_3d_reference_curves=self.chk_3d_curves.isChecked(),
+            reconstruction_mode=self.cmb_sw_mode.currentText(),  # type: ignore[arg-type]
+            thicken_mm=self.spn_thicken_mm.value(),
             visible=self.chk_sw_visible.isChecked(),
         )
         self.btn_build_sw.setEnabled(False)
-        self._log("[...] Connecting to SOLIDWORKS 2023 COM and building Part...")
+        self._log(
+            f"[...] Connecting to SOLIDWORKS 2023 COM (mode={req.reconstruction_mode}, thicken={req.thicken_mm:.2f} mm)..."
+        )
         self.tabs.setCurrentIndex(3)
 
         self._sw_worker = SolidWorksWorker(self.ref_set, req, self.workspace)
@@ -442,19 +456,25 @@ class Mesh2CadMainWindow(QMainWindow):
     def _on_sw_done(self, res: SolidWorksBuildResult) -> None:
         self.btn_build_sw.setEnabled(True)
         self._log(
-            f"[OK] SOLIDWORKS {res.solidworks_revision} saved & verified: {res.output_sldprt_path} "
-            f"({res.file_size_bytes:,} bytes)"
+            f"[OK] SOLIDWORKS {res.solidworks_revision} saved & verified ({res.reconstruction_mode_used}): "
+            f"{res.output_sldprt_path} ({res.file_size_bytes:,} bytes)"
         )
-        self._log(f"     Planes created ({len(res.planes_created)}): {res.planes_created}")
-        self._log(f"     Sketches created ({len(res.sketches_created)}): {res.sketches_created}")
+        self._log(
+            f"     Planes={len(res.planes_created)} | Sketches={len(res.sketches_created)} | "
+            f"SurfaceBodies={res.sheet_body_count} | SolidBodies={res.solid_body_count}"
+        )
+        if res.solid_volume_mm3 is not None:
+            self._log(f"     Solid Volume = {res.solid_volume_mm3:,.2f} mm^3")
         if res.curves_created:
-            self._log(f"     3D Curves created ({len(res.curves_created)}): {res.curves_created}")
+            self._log(f"     3D Curves ({len(res.curves_created)}): {res.curves_created}")
         if res.warnings:
             self._log(f"     Warnings: {res.warnings}")
         QMessageBox.information(
             self,
             "SOLIDWORKS Build Complete",
-            f"Saved & verified real .SLDPRT:\n{res.output_sldprt_path}",
+            f"Mode: {res.reconstruction_mode_used}\n"
+            f"Solid Bodies: {res.solid_body_count} | Surface Bodies: {res.sheet_body_count}\n"
+            f"Saved & verified .SLDPRT:\n{res.output_sldprt_path}",
         )
 
     def _on_sw_failed(self, err: str) -> None:

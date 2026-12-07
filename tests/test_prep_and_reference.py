@@ -76,3 +76,23 @@ def test_adaptive_sections_and_circle_spline_fit(tmp_path: Path) -> None:
         if c.primitive_fit == "circle":
             assert c.circle_radius_mm is not None
             assert abs(c.circle_radius_mm - 25.0) < 0.3 or abs(c.circle_radius_mm - 12.0) < 0.3
+
+
+def test_open_shell_contour_direction_consistency(tmp_path: Path) -> None:
+    from samples.generate_fiberglass_suite import make_level1_auto_hood_scoop
+
+    stl_path = make_level1_auto_hood_scoop(tmp_path / "hood_scoop.stl")
+    mesh = trimesh.load(str(stl_path), force="mesh")
+    refs = generate_reference_curves(
+        mesh,
+        source_mesh_path=stl_path,
+        axis="Z",
+        num_sections=6,
+        strategy="adaptive",
+        tolerances=ToleranceProfile(curve_fit_tolerance_mm=0.1),
+    )
+    assert len(refs.curves) == 6
+    # All open contours should run consistently left-to-right (u increasing) to avoid twisted Lofts
+    for c in refs.curves:
+        assert c.is_closed is False
+        assert c.sampled_points_2d_mm[-1][0] > c.sampled_points_2d_mm[0][0]

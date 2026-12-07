@@ -7,14 +7,24 @@
 ---
 
 ## 1. Project Goal (วิสัยทัศน์หลัก)
-Build **Mesh2CAD AI Workshop**, a Windows desktop engineering automation system that converts 3D scan / polygon meshes (`.stl`, `.obj`, `.ply`, `.3mf`) into editable, inspection-verified **SOLIDWORKS (`.SLDPRT` / `.SLDASM`)** CAD models and assists with mold design (`System 01`–`System 12`).
+Build **Mesh2CAD AI Workshop**, a Windows desktop engineering automation system tailored for **Fiberglass (FRP) Sports Equipment & Automotive Body/Aero Parts** manufacturing on **SOLIDWORKS 2023**:
+- **Primary Daily Workflow:** 3D Scan / Mesh (`.stl`, `.obj`, `.ply`, `.3mf`) -> **Clean Surface** (`Loft` / `Boundary` / `Fill`) -> **Solid Body** (either closed watertight Solid OR `Thicken Surface` for fiberglass laminate skins).
+- **Future Expansion:** Mold Design (`Draft`, `Parting Line`, `Core/Cavity` layup molds) and Deviation Inspection.
 
 **Core Design Rule:** Geometry-first (deterministic math in Python/OCCT) + Native SOLIDWORKS COM Automation + Human-in-the-loop approval. Never hallucinate dimensions or fake `.SLDPRT` files.
+
+### Test Suite on Desktop (`D:\Desktop\Mesh2CAD_Test_Samples\`)
+Generated via `samples/generate_fiberglass_suite.py`:
+- **Level 1 (`Level1_Auto_Hood_Scoop_Shell.stl`)**: Open smooth fiberglass hood scoop shell -> Surface Loft + Thicken
+- **Level 2 (`Level2_Sports_Hydrofoil_Fin_Solid.stl`)**: Closed tapered/swept hydrofoil fin -> Lofted Solid / Surface + Caps
+- **Level 3 (`Level3_Auto_Fender_Flare_Lip.stl`)**: Open wheel-arch fender flare with flange lip -> Adaptive slicing + Surface + Thicken
+- **Level 4 (`Level4_Sports_ShinGuard_NoisyScan.stl`)**: Tilted noisy scan with hole & stray debris -> Clean/Align/Smooth + Surface
+- **Level 5 (`Level5_Auto_TwinChannel_Diffuser.stl`)**: Twin-channel rear diffuser with strakes -> Multi-contour hybrid stress test
 
 ---
 
 ## 2. Current Status Snapshot (Updated: 2026-12-07)
-- **Current Version:** `v0.1.0` (MVP Working End-to-End)
+- **Current Version:** `v0.2.0` (Mesh -> Sketches -> Surface Loft -> Solid / Fiberglass Thicken Working End-to-End)
 - **Verified Environment:**
   - OS: Windows 11 Pro 64-bit (`10.0.26100`), Intel UHD Graphics 620
   - Python: `3.13.4` inside `.venv` (`C:\Users\User\.gemini\antigravity\scratch\mesh2cad\.venv\Scripts\python.exe`)
@@ -27,14 +37,14 @@ Build **Mesh2CAD AI Workshop**, a Windows desktop engineering automation system 
 | **02 Mesh Analyzer** | BBox, quality, dihedral curvature, planar/cyl candidate hints | **DONE (v0.1.0)** | `src/mesh2cad/analyzer.py` |
 | **03 Mesh Prep** | Clean, repair, fill holes, `z_up_pca` / `pca` alignment | **DONE (v0.1.0)** | `src/mesh2cad/prep.py` |
 | **04 AI Planner** | Deterministic primitive hints done; LLM/MCP planner pending | **PARTIAL** | `src/mesh2cad/analyzer.py` |
-| **05 Reference Gen** | Uniform + adaptive slicing, contour stitch, circle & B-spline fit | **DONE (v0.1.0)** | `src/mesh2cad/reference.py` |
+| **05 Reference Gen** | Uniform + adaptive slicing, seam/dir alignment, circle & B-spline fit | **DONE (v0.2.0)** | `src/mesh2cad/reference.py` |
 | **06 CAD Sketch Gen** | Early-bound SW 2023 COM: Planes, 2D Sketches, 3D Curves, `.SLDPRT` | **DONE (v0.1.0)** | `src/mesh2cad/sw_bridge.py` |
-| **07 Surface Gen** | Planar/Extrude/Revolve/Loft/Boundary/Fill in SOLIDWORKS | **TODO (Next: v0.2.0)** | — |
-| **08 Surface Repair** | Gap detection, Knit (`InsertSewRefSurface`), solid readiness | **TODO (v0.2.0–0.3.0)** | — |
-| **09 Solid Gen** | TryToFormSolid / Thicken / Feature Tree validation | **TODO (v0.3.0)** | — |
-| **10 Inspection** | Mesh-to-CAD signed deviation & color heatmap | **TODO (v0.4.0)** | — |
-| **11 Mold Design** | Draft, Parting Line, Shrinkage, Core/Cavity (gated) | **TODO (v0.6.0+)** | — |
-| **12 Export & Delivery** | 10-folder project structure done; STEP/IGES/PDF report pending | **PARTIAL** | `src/mesh2cad/project.py` |
+| **07 Surface Gen** | `InsertLoftRefSurface2` across aligned profiles (`LOFT_SURFACE_001`) | **DONE (v0.2.0)** | `src/mesh2cad/sw_bridge.py` |
+| **08 Surface Repair** | Multi-patch gap detection & `InsertSewRefSurface` Knit | **TODO (v0.3.x)** | — |
+| **09 Solid Gen** | Closed `InsertProtrusionBlend2` + Open-shell `FeatureBossThicken` | **DONE (v0.2.0)** | `src/mesh2cad/sw_bridge.py` |
+| **10 Inspection** | Mesh-to-CAD signed deviation & color heatmap | **TODO (Next: v0.3.0)** | — |
+| **11 Mold Design** | Draft, Parting Line, Shrinkage, Core/Cavity (gated) | **TODO (Future)** | — |
+| **12 Export & Delivery** | 10-folder workspace + `.SLDPRT` done; STEP/IGES/PDF report pending | **PARTIAL** | `src/mesh2cad/project.py` |
 
 ---
 
@@ -45,6 +55,8 @@ Build **Mesh2CAD AI Workshop**, a Windows desktop engineering automation system 
 4. **Splines:** `CreateSpline2` requires `VARIANT(VT_ARRAY | VT_R8, flat_xyz)` (append start point at end for closed loops).
 5. **Plane Orientation:** Never hardcode Front/Top/Right sign flips. Inside an open 2D sketch, transform 3D world meters through `ISketch.ModelToSketchTransform` via `IMathUtility.CreatePoint` + `MultiplyTransform`.
 6. **STL Triangle Soup:** `trimesh.load(..., process=False)` keeps 3 vertices per triangle with 0 adjacency; weld exact coincident vertices onto a topology copy before checking `is_watertight`, curvature, or primitives.
+7. **Loft & Solid Selection Marks:** `InsertLoftRefSurface2` and `InsertProtrusionBlend2` fail silently if you only call `SelectByID2(..., "SKETCH", 0,0,0)`. You MUST select `ISketchSegment` objects obtained from `ISketch.GetSketchSegments()` using `seg.Select4(append, sel_data)` with `sel_data.Mark = 1`.
+8. **Thicken Selection:** `FeatureBossThicken` requires selecting the `SURFACEBODY` by its `IBody2.Name` via `ext.SelectByID2(body.Name, "SURFACEBODY", 0,0,0, False, 1, None, 0)` (not `IBody2.Select2(..., None)`).
 
 ---
 
@@ -53,7 +65,7 @@ Build **Mesh2CAD AI Workshop**, a Windows desktop engineering automation system 
 cd C:\Users\User\.gemini\antigravity\scratch\mesh2cad
 # Fast unit tests (~7s, no SOLIDWORKS launch)
 .\.venv\Scripts\python.exe -m pytest -v -m "not solidworks"
-# Full test suite including real SOLIDWORKS 2023 COM (~57s)
+# Full test suite including real SOLIDWORKS 2023 COM (~158s)
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 
@@ -61,12 +73,12 @@ cd C:\Users\User\.gemini\antigravity\scratch\mesh2cad
 
 ## 5. Atomic Next-Task Queue (Pick ONE Small Task Per Session)
 Keep each task scoped to **1 module + tests + docs update** so it never exhausts tokens:
-- **[TASK-01 | v0.2.0]** Add `create_lofted_surface` (`InsertNetBlend2` / `InsertLoftRefSurface`) in `sw_bridge.py` using existing `SEC_*` sketches + test on `test_b_lofted_duct.stl`.
-- **[TASK-02 | v0.2.1]** Add Planar End Caps (`InsertPlanarSurface`) + `InsertSewRefSurface(TryToFormSolid=True)` + `IBody2.Check` in `sw_bridge.py`.
-- **[TASK-03 | v0.3.0]** Add `src/mesh2cad/inspection.py` (Mesh-to-CAD deviation using `IBody2.GetTessellation` or `cadquery-ocp` + `scipy.spatial.cKDTree`) + heatmap tab in `ui.py`.
-- **[TASK-04 | v0.4.0]** Add Parametric Extrude/Revolve builder for detected `plane` + `cylinder_candidate` (`test_a_flanged_cylinder.stl`).
-- **[TASK-05 | v0.5.0]** Expose pipeline as local MCP Server tools + AI Reconstruction Plan approval workflow.
-- **[TASK-06 | v0.6.0]** Add Mold Assistant (`MoldUndercutDetect2`, `IScaleFeatureData`, Parting Line & Core/Cavity gated flow).
+- **[TASK-01 | v0.3.0]** Add `src/mesh2cad/inspection.py` (Mesh-to-CAD deviation between SOLIDWORKS body `IBody2.GetTessellation` / STEP and `01_Original_Mesh` via `cKDTree` -> Mean/RMS/Max/P95 mm) + green/yellow/red heatmap in `ui.py`.
+- **[TASK-02 | v0.3.1]** Export `.STEP` / `.IGES` into `09_Export/` alongside `.SLDPRT`, plus handle multi-contour or noisy scans (`Level 3` Fender Flare & `Level 4` Noisy Shin Guard smoothing/trimming).
+- **[TASK-03 | v0.4.0]** Add End-Cap Planar Faces + `InsertSewRefSurface(TryToFormSolid=True)` fallback for hollow closed-boundary shells & Parametric Extrude/Revolve for detected `plane`/`cylinder_candidate`.
+- **[TASK-04 | v0.5.0]** Multi-patch / Multi-branch reconstruction for `Level 5` Twin-Channel Diffuser (split base deck vs strake fins -> combine/knit).
+- **[TASK-05 | v0.6.0]** Expose pipeline as local MCP Server tools + AI Reconstruction Plan approval workflow.
+- **[TASK-06 | v0.7.0]** Add Fiberglass Layup Mold Assistant (`MoldUndercutDetect2`, `IScaleFeatureData`, Parting Line & Core/Cavity gated flow).
 
 ---
 

@@ -1,11 +1,13 @@
-"""System 06 — SOLIDWORKS COM Sketch & Reference Curve Builder.
+"""System 06 / 07 / 09 — SOLIDWORKS COM Sketch, Surface & Solid Builder.
 
 Connects to SOLIDWORKS 2023 via early-bound pywin32 COM automation
 (sldworks.tlb / swconst.tlb v31.0), converts millimeter coordinates into
 SOLIDWORKS internal meters, creates named Reference Planes, transforms 3D
 points into sketch-local frames via ModelToSketchTransform, builds 2D spline/
-circle sketches and optional 3D reference curves, saves a genuine .SLDPRT,
-and verifies the saved file by re-opening and inspecting its Feature Tree.
+circle sketches and optional 3D reference curves, lofts Surface / Solid
+bodies (including Fiberglass Thicken Surface -> Solid), saves a genuine
+.SLDPRT, and verifies the saved file by re-opening and inspecting bodies
+and the Feature Tree.
 """
 
 from __future__ import annotations
@@ -57,7 +59,6 @@ class SolidWorksSession:
         self._win32com = client
         pythoncom.CoInitialize()
 
-        # Generate / load early-bound wrappers for SOLIDWORKS 2023 (v31.0)
         self.sw_mod = client.gencache.EnsureModule(SLDWORKS_TYPELIB_GUID, 0, 31, 0)
         self.const_mod = client.gencache.EnsureModule(SWCONST_TYPELIB_GUID, 0, 31, 0)
         self.c = self.const_mod.constants
@@ -161,7 +162,6 @@ def _create_ref_plane(
     feat_raw = fm.InsertRefPlane(constraint, dist_val, 0, 0.0, 0, 0.0)
     if feat_raw is None:
         raise RuntimeError(f"InsertRefPlane failed for '{desired_name}' at {offset_mm:.3f} mm.")
-    # InsertRefPlane returns an IRefPlane pointer, not IFeature; rename via FeatureByPositionReverse(0).
     actual_name = _rename_latest_feature(doc, sw_mod, desired_name)
     doc.ClearSelection2(True)
     return actual_name
@@ -202,7 +202,6 @@ def _draw_curve_in_2d_sketch(
             and curve.circle_center_uv_mm is not None
             and curve.circle_radius_mm is not None
         ):
-            # Reconstruct 3D world center from plane origin + u/v axes
             u = curve.plane_u_axis
             v = curve.plane_v_axis
             o = curve.plane_origin_mm
@@ -267,12 +266,144 @@ def _create_3d_curve(
     return _rename_latest_feature(doc, sw_mod, f"{prefix}{curve.curve_id}")
 
 
+def _select_primary_sketch_segments(
+    doc,
+    ext,
+    sw_mod,
+    sketch_names: list[str],
+) -> int:
+    """Select the first segment of each sketch with Mark=1 for Loft/Blend operations."""
+    sel_mgr = sw_mod.ISelectionMgr(doc.SelectionManager._oleobj_)
+    sel_data = sw_mod.ISelectData(sel_mgr.CreateSelectData()._oleobj_)
+    sel_data.Mark = 1
+
+    segs = []
+    for sname in sketch_names:
+        doc.ClearSelection2(True)
+        if not ext.SelectByID2(sname, "SKETCH", 0.0, 0.0, 0.0, False, 0, None, 0):
+            continue
+        feat_raw = sel_mgr.GetSelectedObject6(1, -1)
+        if feat_raw is None:
+            continue
+        feat = sw_mod.IFeature(feat_raw._oleobj_)
+        sk_raw = feat.GetSpecificFeature2()
+        if sk_raw is None:
+            continue
+        sk = sw_mod.ISketch(sk_raw._oleobj_)
+        seg_arr = sk.GetSketchSegments()
+        if seg_arr:
+            segs.append(sw_mod.ISketchSegment(seg_arr[0]._oleobj_))
+
+    doc.ClearSelection2(True)
+    selected = 0
+    for idx, seg in enumerate(segs):
+        if seg.Select4(idx > 0, sel_data):
+            selected += 1
+    return selected
+
+
+def _body_counts(part, c) -> tuple[int, int]:
+    """Return (sheet_body_count, solid_body_count)."""
+    sheets = part.GetBodies2(c.swSheetBody, False) or ()
+    solids = part.GetBodies2(c.swSolidBody, False) or ()
+    return len(sheets), len(solids)
+
+
+def _create_surface_loft(
+    doc,
+    ext,
+    part,
+    sw_mod,
+    c,
+    sketch_names: list[str],
+    feature_name: str = "LOFT_SURFACE_001",
+) -> str | None:
+    """Loft a smooth surface sheet across ordered sketch profiles."""
+    before_sheets, _ = _body_counts(part, c)
+    if _select_primary_sketch_segments(doc, ext, sw_mod, sketch_names) < 2:
+        return None
+    doc.InsertLoftRefSurface2(False, True, False, 1.0, 0, 0)
+    doc.ClearSelection2(True)
+    after_sheets, _ = _body_counts(part, c)
+    if after_sheets <= before_sheets:
+        return None
+    return _rename_latest_feature(doc, sw_mod, feature_name)
+
+
+def _create_solid_loft(
+    doc,
+    ext,
+    part,
+    sw_mod,
+    c,
+    sketch_names: list[str],
+    feature_name: str = "LOFT_SOLID_001",
+) -> str | None:
+    """Loft a closed watertight solid directly across closed sketch profiles."""
+    _, before_solids = _body_counts(part, c)
+    if _select_primary_sketch_segments(doc, ext, sw_mod, sketch_names) < 2:
+        return None
+    doc.InsertProtrusionBlend2(False, True, False)
+    doc.ClearSelection2(True)
+    _, after_solids = _body_counts(part, c)
+    if after_solids <= before_solids:
+        return None
+    return _rename_latest_feature(doc, sw_mod, feature_name)
+
+
+def _thicken_latest_surface(
+    doc,
+    ext,
+    fm,
+    part,
+    sw_mod,
+    c,
+    thicken_mm: float,
+    direction: str = "side1",
+    feature_name: str = "THICKEN_SOLID_001",
+) -> tuple[str | None, str | None]:
+    """Thicken the latest sheet surface body into a SOLIDWORKS Solid Body."""
+    sheets = part.GetBodies2(c.swSheetBody, False) or ()
+    if not sheets:
+        return None, "No surface sheet body available to thicken."
+    body = sw_mod.IBody2(sheets[-1]._oleobj_)
+    body_name = str(body.Name)
+
+    dir_map = {
+        "side1": c.swThickenDirection_Side1,
+        "side2": c.swThickenDirection_Side2,
+        "both": c.swThickenDirection_Both,
+    }
+    primary_dir = dir_map.get(direction, c.swThickenDirection_Side1)
+    thickness_m = float(thicken_mm) * 0.001
+
+    _, before_solids = _body_counts(part, c)
+    attempts = [primary_dir]
+    if direction == "side1":
+        attempts.append(c.swThickenDirection_Side2)
+
+    for d_flag in attempts:
+        doc.ClearSelection2(True)
+        ok_sel = ext.SelectByID2(body_name, "SURFACEBODY", 0.0, 0.0, 0.0, False, 1, None, 0)
+        if not ok_sel:
+            continue
+        fm.FeatureBossThicken(thickness_m, d_flag, 0, False, True, True, True)
+        doc.ClearSelection2(True)
+        _, after_solids = _body_counts(part, c)
+        if after_solids > before_solids:
+            actual = _rename_latest_feature(doc, sw_mod, feature_name)
+            note = None if d_flag == primary_dir else "Thicken succeeded using opposite normal side (Side2)."
+            return actual, note
+
+    return None, f"FeatureBossThicken ({thicken_mm:.2f} mm) could not thicken surface '{body_name}' (check tight curvature or self-intersection)."
+
+
 def build_solidworks_part(
     ref_set: ReferenceCurveSet,
     request: SolidWorksBuildRequest,
     workspace: ProjectWorkspace | None = None,
 ) -> SolidWorksBuildResult:
-    """Build Reference Planes, Sketches, and Curves in SOLIDWORKS and save .SLDPRT."""
+    """Build Planes, Sketches, optional Surface/Solid bodies in SOLIDWORKS and save .SLDPRT."""
     out_path = Path(request.output_sldprt_path).resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)
     if workspace is not None and out_path.exists():
@@ -280,11 +411,17 @@ def build_solidworks_part(
 
     planes_created: list[str] = []
     sketches_created: list[str] = []
+    primary_sketch_names: list[str] = []
+    primary_closed_flags: list[bool] = []
     curves_created: list[str] = []
+    surface_features_created: list[str] = []
+    solid_features_created: list[str] = []
     warnings: list[str] = []
-    doc = None
     doc_title = ""
     sw_rev = ""
+    mode_used = request.reconstruction_mode
+
+    need_sketches = request.create_2d_sketches or (request.reconstruction_mode != "sketches_only")
 
     with SolidWorksSession(visible=request.visible) as sess:
         sw = sess.sw
@@ -300,9 +437,9 @@ def build_solidworks_part(
         if raw_doc is None:
             raise RuntimeError("SOLIDWORKS NewDocument failed to return a Part document.")
         doc = sw_mod.IModelDoc2(raw_doc._oleobj_)
+        part = sw_mod.IPartDoc(raw_doc._oleobj_)
         doc_title = str(doc.GetTitle())
 
-        # Align display unit system to requested part_unit
         if request.part_unit == LengthUnit.MM:
             doc.SetUserPreferenceIntegerValue(c.swUnitSystem, c.swUnitSystem_MMGS)
         elif request.part_unit == LengthUnit.INCH:
@@ -316,7 +453,6 @@ def build_solidworks_part(
         base_plane = _base_plane_for_axis(ref_set.axis)
         plane_map: dict[str, str] = {}
 
-        # Create unique Reference Planes for each section offset present in curves
         seen_planes: dict[str, float] = {}
         for curve in ref_set.curves:
             if curve.plane_name not in seen_planes:
@@ -329,9 +465,8 @@ def build_solidworks_part(
             plane_map[desired_plane] = actual_plane
             planes_created.append(actual_plane)
 
-        # Create Sketches and/or 3D Curves
         for curve in ref_set.curves:
-            if request.create_2d_sketches:
+            if need_sketches:
                 actual_plane = plane_map[curve.plane_name]
                 sk_name, sk_warn = _draw_curve_in_2d_sketch(
                     doc,
@@ -347,6 +482,9 @@ def build_solidworks_part(
                 warnings.extend(sk_warn)
                 if sk_name:
                     sketches_created.append(sk_name)
+                    if curve.curve_id.endswith("_C01"):
+                        primary_sketch_names.append(sk_name)
+                        primary_closed_flags.append(curve.is_closed)
 
             if request.create_3d_reference_curves:
                 c_name = _create_3d_curve(doc, sw_mod, curve)
@@ -354,6 +492,44 @@ def build_solidworks_part(
                     curves_created.append(c_name)
                 else:
                     warnings.append(f"3D curve creation failed for {curve.curve_id}.")
+
+        # Surface & Solid Reconstruction (System 07 / 09)
+        if request.reconstruction_mode != "sketches_only" and len(primary_sketch_names) >= 2:
+            eff_mode = request.reconstruction_mode
+            if eff_mode == "auto_solid":
+                eff_mode = "solid_loft" if all(primary_closed_flags) else "surface_thicken"
+            mode_used = eff_mode
+
+            if eff_mode == "solid_loft":
+                sfeat = _create_solid_loft(doc, ext, part, sw_mod, c, primary_sketch_names)
+                if sfeat:
+                    solid_features_created.append(sfeat)
+                else:
+                    warnings.append("Direct closed Solid Loft failed; falling back to Surface Loft.")
+                    surf_f = _create_surface_loft(doc, ext, part, sw_mod, c, primary_sketch_names)
+                    if surf_f:
+                        surface_features_created.append(surf_f)
+            elif eff_mode in ("surface_loft", "surface_thicken"):
+                surf_f = _create_surface_loft(doc, ext, part, sw_mod, c, primary_sketch_names)
+                if surf_f:
+                    surface_features_created.append(surf_f)
+                    if eff_mode == "surface_thicken":
+                        th_f, th_note = _thicken_latest_surface(
+                            doc,
+                            ext,
+                            fm,
+                            part,
+                            sw_mod,
+                            c,
+                            thicken_mm=request.thicken_mm,
+                            direction=request.thicken_direction,
+                        )
+                        if th_note:
+                            warnings.append(th_note)
+                        if th_f:
+                            solid_features_created.append(th_f)
+                else:
+                    warnings.append("Surface Loft could not be generated across section sketches.")
 
         doc.ForceRebuild3(False)
         if out_path.exists():
@@ -370,7 +546,7 @@ def build_solidworks_part(
                 f"SOLIDWORKS SaveAs3 failed (code={err_code}) writing '{out_path}'."
             )
 
-        # Verify file integrity by re-opening and reading actual Feature Tree
+        # Verify file integrity by re-opening and inspecting Feature Tree & Solid/Sheet bodies
         reopen_raw, open_err, _ = sw.OpenDoc6(
             str(out_path),
             c.swDocPART,
@@ -381,8 +557,26 @@ def build_solidworks_part(
         )
         feature_tail: list[str] = []
         verified_reopen = False
+        sheet_count = 0
+        solid_count = 0
+        solid_vol_mm3: float | None = None
+        solid_area_mm2: float | None = None
+
         if reopen_raw is not None and open_err == 0:
             reopened = sw_mod.IModelDoc2(reopen_raw._oleobj_)
+            reopened_part = sw_mod.IPartDoc(reopen_raw._oleobj_)
+            sheet_count, solid_count = _body_counts(reopened_part, c)
+            solids = reopened_part.GetBodies2(c.swSolidBody, False) or ()
+            if solids:
+                try:
+                    sb = sw_mod.IBody2(solids[0]._oleobj_)
+                    mp = sb.GetMassProperties(0)
+                    if mp and len(mp) >= 5:
+                        solid_vol_mm3 = float(mp[3]) * 1e9
+                        solid_area_mm2 = float(mp[4]) * 1e6
+                except Exception:
+                    pass
+
             feat = reopened.FirstFeature()
             feats: list[str] = []
             while feat is not None:
@@ -401,9 +595,16 @@ def build_solidworks_part(
         file_exists=out_path.exists(),
         file_size_bytes=out_path.stat().st_size if out_path.exists() else 0,
         verified_reopen=verified_reopen,
+        reconstruction_mode_used=mode_used,
         planes_created=planes_created,
         sketches_created=sketches_created,
         curves_created=curves_created,
+        surface_features_created=surface_features_created,
+        solid_features_created=solid_features_created,
+        sheet_body_count=sheet_count,
+        solid_body_count=solid_count,
+        solid_volume_mm3=solid_vol_mm3,
+        solid_surface_area_mm2=solid_area_mm2,
         feature_tree_tail=feature_tail,
         warnings=warnings,
     )
@@ -418,10 +619,12 @@ def build_solidworks_part(
             "ok" if result.success else "failed",
             {
                 "sldprt": str(out_path),
+                "mode": mode_used,
                 "planes": len(planes_created),
                 "sketches": len(sketches_created),
-                "curves": len(curves_created),
-                "verified_reopen": verified_reopen,
+                "surfaces": len(surface_features_created),
+                "solids": solid_count,
+                "volume_mm3": solid_vol_mm3,
             },
         )
     return result
