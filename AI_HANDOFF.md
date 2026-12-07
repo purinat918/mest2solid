@@ -25,10 +25,17 @@ Generated via `samples/generate_fiberglass_suite.py`:
 
 ## 2. Current Status Snapshot (Updated: 2026-12-07)
 - **Current Version:** `v0.2.1` (Mesh -> Auto-Axis Sketches -> Surface Loft -> Solid / Fiberglass Thicken Working End-to-End)
+- **Git Remote:** `https://github.com/purinat918/mest2solid.git` (`main` branch)
 - **Verified Environment:**
   - OS: Windows 11 Pro 64-bit (`10.0.26100`), Intel UHD Graphics 620
   - Python: `3.13.4` inside `.venv` (`C:\Users\User\.gemini\antigravity\scratch\mesh2cad\.venv\Scripts\python.exe`)
   - CAD: **SOLIDWORKS 2023 SP5.0 (`31.5.0.0052`)**, active FlexNet license + ScanTo3D (`swngre.dll` loadable via COM)
+
+### Verified 5-Level Fiberglass Test Status
+- **Level 1 (`Hood Scoop`, open shell):** `surface_thicken` (3 mm) -> **1 Solid Body (`74,244 mm^3`) PASSED**
+- **Level 2 (`Hydrofoil Fin`, closed airfoil):** `z_up_pca` + Auto `Axis=X` -> **1 Solid Body (`179,962 mm^3`) PASSED**
+- **Level 4 (`Noisy Shin Guard`, open scan w/ debris+hole):** `z_up_pca` + `Axis=X` + `surface_thicken` -> **1 Solid Body (`95,929 mm^3`) PASSED**
+- **Level 5 (`Twin-Channel Diffuser`, multi-component):** Currently lofts primary `_C01` contour only (base plate `223,700 mm^3`); secondary `_C02` circles & thin parallel strake fins require **Multi-Component Split (`TASK-01`)** + **Multi-Contour Loft (`_C02`, `_C03`...)**!
 
 ### Module Progress Tracker (Systems 01–12)
 | System | Module | Status | Implementation File |
@@ -73,10 +80,12 @@ cd C:\Users\User\.gemini\antigravity\scratch\mesh2cad
 
 ## 5. Atomic Next-Task Queue (Pick ONE Small Task Per Session)
 Keep each task scoped to **1 module + tests + docs update** so it never exhausts tokens:
-- **[TASK-01 | v0.3.0]** Add `src/mesh2cad/inspection.py` (Mesh-to-CAD deviation between SOLIDWORKS body `IBody2.GetTessellation` / STEP and `01_Original_Mesh` via `cKDTree` -> Mean/RMS/Max/P95 mm) + green/yellow/red heatmap in `ui.py`.
-- **[TASK-02 | v0.3.1]** Export `.STEP` / `.IGES` into `09_Export/` alongside `.SLDPRT`, plus handle multi-contour or noisy scans (`Level 3` Fender Flare & `Level 4` Noisy Shin Guard smoothing/trimming).
-- **[TASK-03 | v0.4.0]** Add End-Cap Planar Faces + `InsertSewRefSurface(TryToFormSolid=True)` fallback for hollow closed-boundary shells & Parametric Extrude/Revolve for detected `plane`/`cylinder_candidate`.
-- **[TASK-04 | v0.5.0]** Multi-patch / Multi-branch reconstruction for `Level 5` Twin-Channel Diffuser (split base deck vs strake fins -> combine/knit).
+- **[TASK-01 | v0.3.0]** **Multi-Contour & Multi-Body Loft (`Level 5` Diffuser Fix):**
+  1. In `sw_bridge.py`: Loft secondary contour tracks (`_C02`, `_C03`...) when present across `>= 2` planes instead of only `_C01`.
+  2. In `reference.py` / `cli.py`: Support `mesh.split()` component decomposition so disconnected/multi-branch parts (like Level 5 base + 4 strake fins + rear lip) slice each component along its own best axis and merge/boolean in SOLIDWORKS.
+- **[TASK-02 | v0.3.1]** Add `src/mesh2cad/inspection.py` (Mesh-to-CAD deviation between SOLIDWORKS body `IBody2.GetTessellation` / STEP and `01_Original_Mesh` via `cKDTree` -> Mean/RMS/Max/P95 mm) + green/yellow/red heatmap in `ui.py`.
+- **[TASK-03 | v0.4.0]** Export `.STEP` / `.IGES` into `09_Export/` alongside `.SLDPRT`, plus End-Cap Planar Faces + `InsertSewRefSurface(TryToFormSolid=True)` for hollow closed-boundary shells.
+- **[TASK-04 | v0.5.0]** Parametric Extrude/Revolve builder for detected `plane` / `cylinder_candidate` (`test_a_flanged_cylinder.stl`).
 - **[TASK-05 | v0.6.0]** Expose pipeline as local MCP Server tools + AI Reconstruction Plan approval workflow.
 - **[TASK-06 | v0.7.0]** Add Fiberglass Layup Mold Assistant (`MoldUndercutDetect2`, `IScaleFeatureData`, Parting Line & Core/Cavity gated flow).
 

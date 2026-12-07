@@ -5,7 +5,9 @@
 
 ---
 
-## สถานะการพัฒนาล่าสุด (Current Status: `v0.2.0` — Mesh → Sketch → Surface → Solid Working)
+## สถานะการพัฒนาล่าสุด (Current Status: `v0.2.1` — Mesh → Auto-Axis Sketch → Surface → Solid Working)
+- **GitHub Repository:** `https://github.com/purinat918/mest2solid.git` (`main`)
+- **ข้อจำกัดที่ทราบใน `v0.2.1`:** ชิ้นงานหลายชิ้น/หลายกิ่งแยกส่วน (เช่น `Level 5 Twin-Channel Diffuser`) จะสร้าง Solid ให้เฉพาะ Contour หลัก (`_C01`) ต่อรอบ ยังไม่ Loft Contour รอง (`_C02`, ครีบย่อย) พร้อมกัน (อยู่ในคิวงานถัดไป `TASK-01` ของ [AI_HANDOFF.md](AI_HANDOFF.md))
 
 > **สำหรับ AI Agent ที่เข้ามาทำต่อ:** โปรดอ่าน [AI_HANDOFF.md](AI_HANDOFF.md) และ [CHANGELOG.md](CHANGELOG.md) ก่อนเริ่มแก้โค้ด เพื่อรับทราบสถาปัตยกรรม ปัญหา COM ที่แก้แล้ว และคิวงานถัดไปโดยไม่เปลือง Token
 
