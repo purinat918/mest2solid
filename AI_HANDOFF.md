@@ -24,17 +24,18 @@ Generated via `samples/generate_fiberglass_suite.py`:
 ---
 
 ## 2. Current Status Snapshot (Updated: 2026-12-07)
-- **Current Version:** `v0.2.1` (Mesh -> Auto-Axis Sketches -> Surface Loft -> Solid / Fiberglass Thicken Working End-to-End)
-- **Git Remote:** `https://github.com/purinat918/mest2solid.git` (`main` branch)
+- **Current Version:** `v0.2.2` (True-Flat `z_up_pca` + Edge-Flush `0.3%` Slicing + Surface/Solid Working)
+- **Git Remote:** `https://github.com/purinat918/mest2solid.git` (`main` branch; local repo `user.email = purinat918@gmail.com`)
 - **Verified Environment:**
   - OS: Windows 11 Pro 64-bit (`10.0.26100`), Intel UHD Graphics 620
   - Python: `3.13.4` inside `.venv` (`C:\Users\User\.gemini\antigravity\scratch\mesh2cad\.venv\Scripts\python.exe`)
   - CAD: **SOLIDWORKS 2023 SP5.0 (`31.5.0.0052`)**, active FlexNet license + ScanTo3D (`swngre.dll` loadable via COM)
 
 ### Verified 5-Level Fiberglass Test Status
-- **Level 1 (`Hood Scoop`, open shell):** `surface_thicken` (3 mm) -> **1 Solid Body (`74,244 mm^3`) PASSED**
-- **Level 2 (`Hydrofoil Fin`, closed airfoil):** `z_up_pca` + Auto `Axis=X` -> **1 Solid Body (`179,962 mm^3`) PASSED**
-- **Level 4 (`Noisy Shin Guard`, open scan w/ debris+hole):** `z_up_pca` + `Axis=X` + `surface_thicken` -> **1 Solid Body (`95,929 mm^3`) PASSED**
+- **Level 1 (`Hood Scoop`, open shell):** `z_up_pca` + auto `Axis=X` (`surface_thicken` 3 mm) -> **1 Solid Body (`72,790 mm^3`) PASSED (edge-to-edge)**
+- **Level 2 (`Hydrofoil Fin`, closed airfoil):** `z_up_pca` + auto `Axis=Z` (`solid_loft`) -> **1 Solid Body (`181,388 mm^3`) PASSED (`0.48..159.52 mm` edge-to-edge)**
+- **Level 3 (`Fender Flare`, 180-deg wheel arch):** Straight X planes split arch legs into 2 disconnected contours at ends -> needs **Radial/Polar slicing or Multi-Contour Loft (`TASK-01`)**
+- **Level 4 (`Noisy Shin Guard`, open scan w/ debris+hole):** Creates 1 Surface Sheet cleanly; `Thicken 3mm` needs higher smoothing (`curve_fit_tolerance_mm >= 0.25`) to avoid 0.12 mm ripple self-intersection
 - **Level 5 (`Twin-Channel Diffuser`, multi-component):** Currently lofts primary `_C01` contour only (base plate `223,700 mm^3`); secondary `_C02` circles & thin parallel strake fins require **Multi-Component Split (`TASK-01`)** + **Multi-Contour Loft (`_C02`, `_C03`...)**!
 
 ### Module Progress Tracker (Systems 01–12)

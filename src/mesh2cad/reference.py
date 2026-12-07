@@ -53,7 +53,7 @@ def compute_plane_offsets(
     axis: Literal["X", "Y", "Z"] = "Z",
     num_sections: int = 10,
     strategy: Literal["uniform", "adaptive"] = "adaptive",
-    end_margin_fraction: float = 0.04,
+    end_margin_fraction: float = 0.003,
 ) -> list[float]:
     """Compute section plane positions (mm) along the requested world axis."""
     if num_sections < 2:

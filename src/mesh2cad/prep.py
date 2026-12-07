@@ -19,17 +19,17 @@ from .project import ProjectWorkspace
 
 
 def _plane_normal_from_largest_flat(mesh: trimesh.Trimesh) -> np.ndarray | None:
-    """Estimate dominant planar face normal weighted by face area."""
+    """Estimate dominant truly-planar face normal weighted by face area."""
     if len(mesh.faces) == 0:
         return None
     normals = mesh.face_normals
     areas = mesh.area_faces
-    # Quantize normals to ~3-degree bins to find dominant flat orientation
-    bins = np.round(normals * 20.0).astype(int)
+    # Quantize normals to ~0.7-degree bins so gently curved skins aren't mistaken for flat bases
+    bins = np.round(normals * 80.0).astype(int)
     unique_bins, inverse = np.unique(bins, axis=0, return_inverse=True)
     bin_areas = np.bincount(inverse, weights=areas)
     best_idx = int(np.argmax(bin_areas))
-    if float(bin_areas[best_idx] / (np.sum(areas) + 1e-12)) < 0.08:
+    if float(bin_areas[best_idx] / (np.sum(areas) + 1e-12)) < 0.05:
         return None
     mask = inverse == best_idx
     mean_n = np.sum(normals[mask] * areas[mask, None], axis=0)

@@ -5,9 +5,22 @@ Every Git push / version bump MUST append what was **Added**, **Changed**, **Fix
 ---
 
 ## [Unreleased]
-### Planned Next (v0.3.0 — Phase 8 Mesh-to-CAD Deviation Inspection)
-- Compute exact signed / unsigned Mesh-to-CAD distance (`mm`) between SOLIDWORKS body (`IBody2.GetTessellation` or exported STEP via `cadquery-ocp`) and original mesh (`scipy.spatial.cKDTree`)
-- Display Mean / RMS / Max / P95 deviation metrics & green/yellow/red 3D heatmap in PyVista UI
+### Planned Next (v0.3.0 — Phase 8 Mesh-to-CAD Deviation Inspection & Multi-Contour)
+- Support Multi-Contour Lofting (`_C02`, `_C03`...) & Multi-Component Split (`Level 5` Diffuser / `Level 3` Arch)
+- Add `src/mesh2cad/inspection.py` (Mesh-to-CAD distance in `mm` + green/yellow/red 3D heatmap in PyVista UI)
+
+---
+
+## [0.2.2] - 2026-12-07 — True-Flat Alignment & Edge-Flush Boundary Slicing
+### Fixed
+- **True-Flat Base Detection (`src/mesh2cad/prep.py`)**: Tightened normal quantization (`80.0` ~0.7 deg bins, 5% area threshold) in `_plane_normal_from_largest_flat` so `z_up_pca` finds real planar caps (e.g., `Level 2` Hydrofoil root) instead of mistaking gently cambered side skins for flat bases.
+- **Boundary-Flush Slicing (`src/mesh2cad/reference.py`)**: Reduced default `end_margin_fraction` from `0.04` (4%) to `0.003` (0.3%) so outermost reference planes sit within <0.5% of the part's real outer boundaries without clipping off ends.
+
+### Verified
+- `pytest -v`: **9/9 tests passed** (`98.42s`).
+- `L1_auto` (`Hood Scoop`, `z_up_pca` + auto `X`): `solids=1`, `vol=72,790.46 mm^3`, `span_planes=[-90.67..90.70]`, `warnings=[]`.
+- `L2_auto` (`Hydrofoil Fin`, `z_up_pca` + auto `Z`): `solids=1`, `vol=181,387.88 mm^3`, `span_planes=[0.48..159.52]`, `warnings=[]`.
+- `L4_auto` (`Noisy Shin Guard`): created `sheets=1` (`Thicken` requires higher `curve_fit_tolerance_mm` e.g. `0.3 mm` to smooth 0.12 mm scan jitter).
 
 ---
 
