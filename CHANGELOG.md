@@ -11,6 +11,21 @@ Every Git push / version bump MUST append what was **Added**, **Changed**, **Fix
 
 ---
 
+## [0.2.1] - 2026-12-07 — Auto Section Axis & Resilient Loft Fallback
+### Added
+- **`recommend_section_axis(mesh)` (`src/mesh2cad/reference.py`)**: Automatically picks the longest bounding-box axis (`X`, `Y`, or `Z`) after `Import & Analyze` and after `Clean & Align Mesh` in `src/mesh2cad/ui.py`, preventing accidental slicing along the thin thickness axis after `z_up_pca`/`pca`.
+- **UI Loft Failure Warning (`src/mesh2cad/ui.py`)**: Displays a clear `QMessageBox.warning` when `SolidBodies=0` and `SurfaceBodies=0` instead of a misleading success dialog.
+
+### Fixed
+- **Resilient Solid/Surface Loft (`src/mesh2cad/sw_bridge.py`)**: Falls back to `KeepTangency=False` (needed for sharp airfoil trailing edges) and drops grazing start/end sections if an extreme slice clips an oblique end cap; increased default `end_margin_fraction` to `0.04`.
+
+### Verified
+- `pytest -v`: **9/9 tests passed** (`95.05s`).
+- `Level2_Sports_Hydrofoil_Fin_Solid.stl` with `z_up_pca` + auto `Axis=X` + `auto_solid` created real Solid Body (`Vol=179,962.8 mm^3`, `377,554 B` `.SLDPRT`).
+- UI auto-axis smoke test passed (`Z` before align -> `X` after `z_up_pca`).
+
+---
+
 ## [0.2.0] - 2026-12-07 — Surface Loft, Fiberglass Thicken & Solid Reconstruction
 ### Added
 - **Surface Loft (`InsertLoftRefSurface2`) & Closed Solid Loft (`InsertProtrusionBlend2`)** in `src/mesh2cad/sw_bridge.py` using `ISketchSegment.Select4(..., Mark=1)`.

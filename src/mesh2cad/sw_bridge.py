@@ -317,17 +317,26 @@ def _create_surface_loft(
     c,
     sketch_names: list[str],
     feature_name: str = "LOFT_SURFACE_001",
-) -> str | None:
+) -> tuple[str | None, str | None]:
     """Loft a smooth surface sheet across ordered sketch profiles."""
+    candidate_sets: list[tuple[list[str], bool, str | None]] = [
+        (sketch_names, True, None),
+        (sketch_names, False, None),
+    ]
+    if len(sketch_names) >= 4:
+        candidate_sets.append((sketch_names[:-1], False, f"Skipped grazing end profile '{sketch_names[-1]}' for clean Loft."))
+        candidate_sets.append((sketch_names[1:], False, f"Skipped grazing start profile '{sketch_names[0]}' for clean Loft."))
+
     before_sheets, _ = _body_counts(part, c)
-    if _select_primary_sketch_segments(doc, ext, sw_mod, sketch_names) < 2:
-        return None
-    doc.InsertLoftRefSurface2(False, True, False, 1.0, 0, 0)
-    doc.ClearSelection2(True)
-    after_sheets, _ = _body_counts(part, c)
-    if after_sheets <= before_sheets:
-        return None
-    return _rename_latest_feature(doc, sw_mod, feature_name)
+    for names, keep_tan, note in candidate_sets:
+        if _select_primary_sketch_segments(doc, ext, sw_mod, names) < 2:
+            continue
+        doc.InsertLoftRefSurface2(False, keep_tan, False, 1.0, 0, 0)
+        doc.ClearSelection2(True)
+        after_sheets, _ = _body_counts(part, c)
+        if after_sheets > before_sheets:
+            return _rename_latest_feature(doc, sw_mod, feature_name), note
+    return None, None
 
 
 def _create_solid_loft(
@@ -338,17 +347,26 @@ def _create_solid_loft(
     c,
     sketch_names: list[str],
     feature_name: str = "LOFT_SOLID_001",
-) -> str | None:
+) -> tuple[str | None, str | None]:
     """Loft a closed watertight solid directly across closed sketch profiles."""
+    candidate_sets: list[tuple[list[str], bool, str | None]] = [
+        (sketch_names, True, None),
+        (sketch_names, False, None),
+    ]
+    if len(sketch_names) >= 4:
+        candidate_sets.append((sketch_names[:-1], False, f"Skipped grazing end profile '{sketch_names[-1]}' for clean Solid Loft."))
+        candidate_sets.append((sketch_names[1:], False, f"Skipped grazing start profile '{sketch_names[0]}' for clean Solid Loft."))
+
     _, before_solids = _body_counts(part, c)
-    if _select_primary_sketch_segments(doc, ext, sw_mod, sketch_names) < 2:
-        return None
-    doc.InsertProtrusionBlend2(False, True, False)
-    doc.ClearSelection2(True)
-    _, after_solids = _body_counts(part, c)
-    if after_solids <= before_solids:
-        return None
-    return _rename_latest_feature(doc, sw_mod, feature_name)
+    for names, keep_tan, note in candidate_sets:
+        if _select_primary_sketch_segments(doc, ext, sw_mod, names) < 2:
+            continue
+        doc.InsertProtrusionBlend2(False, keep_tan, False)
+        doc.ClearSelection2(True)
+        _, after_solids = _body_counts(part, c)
+        if after_solids > before_solids:
+            return _rename_latest_feature(doc, sw_mod, feature_name), note
+    return None, None
 
 
 def _thicken_latest_surface(
@@ -501,16 +519,22 @@ def build_solidworks_part(
             mode_used = eff_mode
 
             if eff_mode == "solid_loft":
-                sfeat = _create_solid_loft(doc, ext, part, sw_mod, c, primary_sketch_names)
+                sfeat, snote = _create_solid_loft(doc, ext, part, sw_mod, c, primary_sketch_names)
+                if snote:
+                    warnings.append(snote)
                 if sfeat:
                     solid_features_created.append(sfeat)
                 else:
                     warnings.append("Direct closed Solid Loft failed; falling back to Surface Loft.")
-                    surf_f = _create_surface_loft(doc, ext, part, sw_mod, c, primary_sketch_names)
+                    surf_f, surf_note = _create_surface_loft(doc, ext, part, sw_mod, c, primary_sketch_names)
+                    if surf_note:
+                        warnings.append(surf_note)
                     if surf_f:
                         surface_features_created.append(surf_f)
             elif eff_mode in ("surface_loft", "surface_thicken"):
-                surf_f = _create_surface_loft(doc, ext, part, sw_mod, c, primary_sketch_names)
+                surf_f, surf_note = _create_surface_loft(doc, ext, part, sw_mod, c, primary_sketch_names)
+                if surf_note:
+                    warnings.append(surf_note)
                 if surf_f:
                     surface_features_created.append(surf_f)
                     if eff_mode == "surface_thicken":

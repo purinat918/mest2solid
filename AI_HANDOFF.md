@@ -24,7 +24,7 @@ Generated via `samples/generate_fiberglass_suite.py`:
 ---
 
 ## 2. Current Status Snapshot (Updated: 2026-12-07)
-- **Current Version:** `v0.2.0` (Mesh -> Sketches -> Surface Loft -> Solid / Fiberglass Thicken Working End-to-End)
+- **Current Version:** `v0.2.1` (Mesh -> Auto-Axis Sketches -> Surface Loft -> Solid / Fiberglass Thicken Working End-to-End)
 - **Verified Environment:**
   - OS: Windows 11 Pro 64-bit (`10.0.26100`), Intel UHD Graphics 620
   - Python: `3.13.4` inside `.venv` (`C:\Users\User\.gemini\antigravity\scratch\mesh2cad\.venv\Scripts\python.exe`)
@@ -65,7 +65,7 @@ Generated via `samples/generate_fiberglass_suite.py`:
 cd C:\Users\User\.gemini\antigravity\scratch\mesh2cad
 # Fast unit tests (~7s, no SOLIDWORKS launch)
 .\.venv\Scripts\python.exe -m pytest -v -m "not solidworks"
-# Full test suite including real SOLIDWORKS 2023 COM (~158s)
+# Full test suite including real SOLIDWORKS 2023 COM (~95s)
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 

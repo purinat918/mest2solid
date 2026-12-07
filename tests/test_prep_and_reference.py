@@ -96,3 +96,12 @@ def test_open_shell_contour_direction_consistency(tmp_path: Path) -> None:
     for c in refs.curves:
         assert c.is_closed is False
         assert c.sampled_points_2d_mm[-1][0] > c.sampled_points_2d_mm[0][0]
+
+
+def test_recommend_section_axis_picks_longest_span() -> None:
+    from mesh2cad.reference import recommend_section_axis
+
+    m_x = trimesh.creation.box(extents=[160.0, 40.0, 20.0])
+    assert recommend_section_axis(m_x) == "X"
+    m_z = trimesh.creation.box(extents=[40.0, 20.0, 160.0])
+    assert recommend_section_axis(m_z) == "Z"

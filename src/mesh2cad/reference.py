@@ -41,12 +41,19 @@ AXIS_BASIS: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {
 }
 
 
+def recommend_section_axis(mesh: trimesh.Trimesh) -> Literal["X", "Y", "Z"]:
+    """Pick the axis with the longest bounding-box span as the default Loft axis."""
+    dims = mesh.bounds[1] - mesh.bounds[0]
+    idx = int(np.argmax(dims))
+    return ("X", "Y", "Z")[idx]  # type: ignore[return-value]
+
+
 def compute_plane_offsets(
     mesh: trimesh.Trimesh,
     axis: Literal["X", "Y", "Z"] = "Z",
     num_sections: int = 10,
     strategy: Literal["uniform", "adaptive"] = "adaptive",
-    end_margin_fraction: float = 0.015,
+    end_margin_fraction: float = 0.04,
 ) -> list[float]:
     """Compute section plane positions (mm) along the requested world axis."""
     if num_sections < 2:

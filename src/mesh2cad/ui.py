@@ -48,7 +48,7 @@ from .models import (
 )
 from .prep import prepare_mesh
 from .project import ProjectWorkspace
-from .reference import generate_reference_curves
+from .reference import generate_reference_curves, recommend_section_axis
 from .sw_bridge import build_solidworks_part
 
 
@@ -325,13 +325,16 @@ class Mesh2CadMainWindow(QMainWindow):
             self._refresh_3d_view(mesh, None)
 
             dims = self.analysis_report.bounding_box.dimensions_mm
+            best_axis = recommend_section_axis(mesh)
+            self.cmb_axis.setCurrentText(best_axis)
             self.lbl_view_status.setText(
                 f"Loaded {rec.source_file_name}: {self.analysis_report.triangle_count:,} faces | "
-                f"{dims[0]:.2f} x {dims[1]:.2f} x {dims[2]:.2f} mm"
+                f"{dims[0]:.2f} x {dims[1]:.2f} x {dims[2]:.2f} mm | Auto Axis={best_axis}"
             )
             self.btn_prepare.setEnabled(True)
             self.btn_generate_curves.setEnabled(True)
             self._log(f"[OK] Imported & analyzed {rec.source_file_name} into {self.workspace.root}")
+            self._log(f"[AUTO] Recommended Section Axis = {best_axis} (longest span).")
         except Exception as exc:
             QMessageBox.critical(self, "Import Error", str(exc))
             self._log(f"[ERROR] Import/Analyze failed: {exc}")
@@ -375,10 +378,12 @@ class Mesh2CadMainWindow(QMainWindow):
             )
             self.aligned_mesh = aligned
             self.ref_set = None
+            best_axis = recommend_section_axis(aligned)
+            self.cmb_axis.setCurrentText(best_axis)
             self._refresh_3d_view(aligned, None)
             self._log(
                 f"[OK] Mesh prepared ({prep_rep.alignment_method}): "
-                f"{prep_rep.faces_before:,} -> {prep_rep.faces_after:,} faces"
+                f"{prep_rep.faces_before:,} -> {prep_rep.faces_after:,} faces | Auto Section Axis={best_axis}"
             )
         except Exception as exc:
             QMessageBox.critical(self, "Preparation Error", str(exc))
@@ -469,13 +474,25 @@ class Mesh2CadMainWindow(QMainWindow):
             self._log(f"     3D Curves ({len(res.curves_created)}): {res.curves_created}")
         if res.warnings:
             self._log(f"     Warnings: {res.warnings}")
-        QMessageBox.information(
-            self,
-            "SOLIDWORKS Build Complete",
-            f"Mode: {res.reconstruction_mode_used}\n"
-            f"Solid Bodies: {res.solid_body_count} | Surface Bodies: {res.sheet_body_count}\n"
-            f"Saved & verified .SLDPRT:\n{res.output_sldprt_path}",
-        )
+
+        if res.reconstruction_mode_used != "sketches_only" and res.solid_body_count == 0 and res.sheet_body_count == 0:
+            QMessageBox.warning(
+                self,
+                "Created Sketches Only (Loft Failed)",
+                f"Saved sketches/curves in:\n{res.output_sldprt_path}\n\n"
+                "แต่ SOLIDWORKS สร้าง Surface/Solid ไม่สำเร็จ (Solid=0, Surface=0):\n"
+                "• มักเกิดจากเลือก Section Axis ตัดตามความหนาแทนความยาว หรือมีหน้าตัดปลายเฉียง\n"
+                "• ลองเปลี่ยน Section Axis ให้ตรงกับด้านที่ยาวที่สุด (หรือใช้ Alignment = none แล้วตัดแกน Z)\n"
+                f"Warnings: {res.warnings}",
+            )
+        else:
+            QMessageBox.information(
+                self,
+                "SOLIDWORKS Build Complete",
+                f"Mode: {res.reconstruction_mode_used}\n"
+                f"Solid Bodies: {res.solid_body_count} | Surface Bodies: {res.sheet_body_count}\n"
+                f"Saved & verified .SLDPRT:\n{res.output_sldprt_path}",
+            )
 
     def _on_sw_failed(self, err: str) -> None:
         self.btn_build_sw.setEnabled(True)
