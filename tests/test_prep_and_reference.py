@@ -152,6 +152,37 @@ def test_spine_radial_slicing_handles_u_arch_fender_flare(tmp_path: Path) -> Non
     assert all(c.axis == "CUSTOM" for c in refs.curves)
 
 
+def test_resample_curve_uniform_spacing_and_endpoints() -> None:
+    from mesh2cad.models import SectionCurve2D
+    from mesh2cad.sw_bridge import _resample_curve_uniform
+
+    # Unevenly clustered open polyline along a quarter circle (radius 50 mm)
+    ang = np.concatenate([np.linspace(0, 0.3, 30), np.linspace(0.3, np.pi / 2, 6)])
+    pts3 = [(50.0 * np.cos(a), 50.0 * np.sin(a), 0.0) for a in ang]
+    curve = SectionCurve2D(
+        curve_id="T_C01",
+        plane_name="P",
+        axis="CUSTOM",
+        offset_mm=0.0,
+        plane_origin_mm=(0.0, 0.0, 0.0),
+        plane_normal=(0.0, 0.0, 1.0),
+        plane_u_axis=(1.0, 0.0, 0.0),
+        plane_v_axis=(0.0, 1.0, 0.0),
+        is_closed=False,
+        raw_point_count=len(pts3),
+        chord_length_mm=70.0,
+        fit_max_error_mm=0.0,
+        sampled_points_2d_mm=[(p[0], p[1]) for p in pts3],
+        sampled_points_3d_mm=pts3,
+    )
+    out = _resample_curve_uniform(curve, 48)
+    p = np.asarray(out.sampled_points_3d_mm)
+    assert len(p) == 48
+    assert np.allclose(p[0], pts3[0]) and np.allclose(p[-1], pts3[-1])
+    seg = np.linalg.norm(np.diff(p, axis=0), axis=1)
+    assert seg.max() / seg.min() < 1.05  # evenly spaced by arc length
+
+
 def test_auto_decimation_triggers_above_threshold_and_preserves_dimensions(tmp_path: Path) -> None:
     # Icosphere subdivision 6 has 81,920 faces (> 60,000 threshold)
     sphere = trimesh.creation.icosphere(subdivisions=6, radius=40.0)

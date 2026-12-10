@@ -363,6 +363,147 @@ def _create_surface_loft(
     return None, None
 
 
+def _prune_error_features(doc, ext, sw_mod) -> list[str]:
+    """Delete rebuild-error features (failed lofts/knits) so the part saves cleanly."""
+    bad: list[str] = []
+    feat = doc.FirstFeature()
+    while feat is not None:
+        f = sw_mod.IFeature(feat._oleobj_)
+        try:
+            res = f.GetErrorCode2()
+            code, is_warn = (res if isinstance(res, tuple) else (res, False))
+        except Exception:
+            code, is_warn = 0, False
+        if code and not is_warn:
+            bad.append(str(f.Name))
+        feat = f.GetNextFeature()
+    removed: list[str] = []
+    for nm in bad:
+        doc.ClearSelection2(True)
+        if ext.SelectByID2(nm, "BODYFEATURE", 0.0, 0.0, 0.0, False, 0, None, 0):
+            ext.DeleteSelection2(0)
+            removed.append(nm)
+        doc.ClearSelection2(True)
+    return removed
+
+
+def _resample_curve_uniform(curve: SectionCurve2D, n: int) -> SectionCurve2D:
+    """Return a copy of `curve` whose 3D sample points are evenly spaced by arc length.
+
+    Raw section samples can be unevenly clustered; the resulting splines may be
+    rejected by SOLIDWORKS Loft. Uniform arc-length points give a well-behaved spline.
+    """
+    import numpy as np
+
+    pts = np.asarray(curve.sampled_points_3d_mm, dtype=float)
+    if curve.is_closed and len(pts) >= 3:
+        pts = np.vstack([pts, pts[:1]])
+    seg = np.linalg.norm(np.diff(pts, axis=0), axis=1)
+    s = np.r_[0.0, np.cumsum(seg)]
+    if s[-1] < 1e-9 or n < 4:
+        return curve
+    count = n + 1 if curve.is_closed else n
+    t = np.linspace(0.0, s[-1], count)
+    new = np.column_stack([np.interp(t, s, pts[:, k]) for k in range(3)])
+    if curve.is_closed:
+        new = new[:-1]
+    return curve.model_copy(update={"sampled_points_3d_mm": [tuple(map(float, r)) for r in new]})
+
+
+def _knit_all_sheets(
+    doc,
+    ext,
+    fm,
+    part,
+    sw_mod,
+    c,
+    feature_name: str = "KNIT_SURFACE_001",
+) -> tuple[str | None, str | None]:
+    """Knit every sheet body in the part into as few surface bodies as possible."""
+    sheets = part.GetBodies2(c.swSheetBody, False) or ()
+    if len(sheets) < 2:
+        return None, "Nothing to knit (fewer than 2 surface bodies)."
+    before = len(sheets)
+    names = [str(sw_mod.IBody2(s._oleobj_).Name) for s in sheets]
+    last_err = None
+    for tol_m in (1e-5, 1e-4, 5e-4, 1e-3):
+        doc.ClearSelection2(True)
+        for k, nm in enumerate(names):
+            ext.SelectByID2(nm, "SURFACEBODY", 0.0, 0.0, 0.0, k > 0, 1, None, 0)
+        try:
+            feat = fm.InsertSewRefSurface(False, False, True, tol_m, 0.0)
+        except Exception as exc:  # pragma: no cover - COM failure
+            last_err = str(exc)
+            continue
+        doc.ClearSelection2(True)
+        after, _ = _body_counts(part, c)
+        if feat is not None and after < before:
+            note = None if after == 1 else f"Knit left {after} separate surface bodies (gap > {tol_m * 1000:.3f} mm)."
+            return _rename_latest_feature(doc, sw_mod, feature_name), note
+        if feat is not None:
+            doc.EditUndo2(1)  # discard no-op knit so the next tolerance starts clean
+    return None, f"Surface Knit failed ({last_err or 'no bodies merged'})."
+
+
+def _create_segmented_surface_loft(
+    doc,
+    ext,
+    fm,
+    part,
+    sw_mod,
+    c,
+    sketch_names: list[str],
+    feature_name: str = "LOFT_SEG",
+    resketch=None,
+) -> tuple[list[str], list[str]]:
+    """Fallback: loft each adjacent profile pair separately, then knit the patches.
+
+    A single multi-profile loft is rejected by SOLIDWORKS for strongly curved
+    fan-plane sections (e.g. wheel-arch fender flares). Pairwise patches share
+    their boundary sketch exactly, so they knit back into one surface body.
+
+    `resketch(sketch_name, n_points) -> new_sketch_name | None` (optional) builds an
+    arc-length-resampled copy of a profile on the same plane. When given, all
+    profiles are resampled once (n=48) so neighbouring patches share edges; pairs that
+    still fail are retried with other point counts.
+    """
+    features: list[str] = []
+    notes: list[str] = []
+    names = list(sketch_names)
+    if resketch is not None:
+        rs = [resketch(nm, 48) for nm in names]
+        if all(rs):
+            names = rs  # type: ignore[assignment]
+            notes.append("Segmented loft uses arc-length-resampled profiles (48 pts).")
+    for i in range(len(names) - 1):
+        pair = [names[i], names[i + 1]]
+        feat, _ = _create_surface_loft(
+            doc, ext, part, sw_mod, c, pair, feature_name=f"{feature_name}_{i + 1:03d}"
+        )
+        if not feat and resketch is not None:
+            for n_pts in (64, 32, 24):
+                alt = [resketch(sketch_names[i], n_pts), resketch(sketch_names[i + 1], n_pts)]
+                if not all(alt):
+                    continue
+                feat, _ = _create_surface_loft(
+                    doc, ext, part, sw_mod, c, alt, feature_name=f"{feature_name}_{i + 1:03d}"
+                )
+                if feat:
+                    notes.append(f"Segment {i + 1} lofted using {n_pts}-point resampled profiles.")
+                    break
+        if feat:
+            features.append(feat)
+        else:
+            notes.append(f"Segment loft failed between '{sketch_names[i]}' and '{sketch_names[i + 1]}'.")
+    if len(features) >= 2:
+        knit, knit_note = _knit_all_sheets(doc, ext, fm, part, sw_mod, c)
+        if knit:
+            features.append(knit)
+        if knit_note:
+            notes.append(knit_note)
+    return features, notes
+
+
 def _create_solid_loft(
     doc,
     ext,
@@ -417,27 +558,62 @@ def _thicken_latest_surface(
         "both": c.swThickenDirection_Both,
     }
     primary_dir = dir_map.get(direction, c.swThickenDirection_Side1)
-    thickness_m = float(thicken_mm) * 0.001
+
+    # Requested thickness first; if the skin is too tightly curved (radius < thickness)
+    # SOLIDWORKS leaves a rebuild-error feature, so step down and report the change.
+    ladder = [float(thicken_mm)] + [t for t in (2.5, 2.0, 1.5, 1.0) if t < float(thicken_mm) - 1e-9]
 
     _, before_solids = _body_counts(part, c)
     attempts = [primary_dir]
     if direction == "side1":
         attempts.append(c.swThickenDirection_Side2)
 
-    for d_flag in attempts:
-        doc.ClearSelection2(True)
-        ok_sel = ext.SelectByID2(body_name, "SURFACEBODY", 0.0, 0.0, 0.0, False, 1, None, 0)
-        if not ok_sel:
-            continue
-        fm.FeatureBossThicken(thickness_m, d_flag, 0, False, True, True, True)
-        doc.ClearSelection2(True)
-        _, after_solids = _body_counts(part, c)
-        if after_solids > before_solids:
-            actual = _rename_latest_feature(doc, sw_mod, feature_name)
-            note = None if d_flag == primary_dir else "Thicken succeeded using opposite normal side (Side2)."
-            return actual, note
+    for t_mm in ladder:
+        thickness_m = t_mm * 0.001
+        for d_flag in attempts:
+            doc.ClearSelection2(True)
+            ok_sel = ext.SelectByID2(body_name, "SURFACEBODY", 0.0, 0.0, 0.0, False, 1, None, 0)
+            if not ok_sel:
+                continue
+            fm.FeatureBossThicken(thickness_m, d_flag, 0, False, True, True, True)
+            doc.ClearSelection2(True)
+            _prune_error_features(doc, ext, sw_mod)  # drop failed thicken attempts
+            _, after_solids = _body_counts(part, c)
+            if after_solids > before_solids:
+                actual = _rename_latest_feature(doc, sw_mod, feature_name)
+                notes = []
+                if d_flag != primary_dir:
+                    notes.append("Thicken succeeded using opposite normal side (Side2).")
+                if abs(t_mm - float(thicken_mm)) > 1e-9:
+                    notes.append(
+                        f"Requested thickness {float(thicken_mm):.2f} mm failed (tight curvature); "
+                        f"built with {t_mm:.2f} mm instead."
+                    )
+                return actual, " ".join(notes) or None
 
-    return None, f"FeatureBossThicken ({thicken_mm:.2f} mm) could not thicken surface '{body_name}' (check tight curvature or self-intersection)."
+    return None, f"FeatureBossThicken ({thicken_mm:.2f} mm and thinner) could not thicken surface '{body_name}' (check tight curvature or self-intersection)."
+
+
+def _surface_loft_auto(
+    doc,
+    ext,
+    fm,
+    part,
+    sw_mod,
+    c,
+    sketch_names: list[str],
+    resketch=None,
+) -> tuple[list[str], list[str]]:
+    """Single multi-profile Surface Loft; on failure fall back to segmented loft + knit."""
+    feat, note = _create_surface_loft(doc, ext, part, sw_mod, c, sketch_names)
+    notes: list[str] = [note] if note else []
+    if feat:
+        return [feat], notes
+    notes.append("Single multi-profile Surface Loft rejected; retrying as segmented lofts + knit.")
+    feats, seg_notes = _create_segmented_surface_loft(
+        doc, ext, fm, part, sw_mod, c, sketch_names, resketch=resketch
+    )
+    return feats, notes + seg_notes
 
 
 def build_solidworks_part(
@@ -455,6 +631,7 @@ def build_solidworks_part(
     sketches_created: list[str] = []
     primary_sketch_names: list[str] = []
     primary_closed_flags: list[bool] = []
+    sketch_to_curve: dict[str, tuple[SectionCurve2D, str]] = {}
     curves_created: list[str] = []
     surface_features_created: list[str] = []
     solid_features_created: list[str] = []
@@ -538,6 +715,7 @@ def build_solidworks_part(
                     if curve.curve_id.endswith("_C01"):
                         primary_sketch_names.append(sk_name)
                         primary_closed_flags.append(curve.is_closed)
+                        sketch_to_curve[sk_name] = (curve, actual_plane)
 
             if request.create_3d_reference_curves:
                 c_name = _create_3d_curve(doc, sw_mod, curve)
@@ -545,6 +723,21 @@ def build_solidworks_part(
                     curves_created.append(c_name)
                 else:
                     warnings.append(f"3D curve creation failed for {curve.curve_id}.")
+
+        def _resketch(sketch_name: str, n_points: int) -> str | None:
+            """Create an arc-length-resampled copy of a primary profile on its plane."""
+            entry = sketch_to_curve.get(sketch_name)
+            if entry is None:
+                return None
+            cv, plane_nm = entry
+            rs_curve = _resample_curve_uniform(cv, n_points).model_copy(
+                update={"curve_id": f"{cv.curve_id}_RS{n_points}"}
+            )
+            new_name, _w = _draw_curve_in_2d_sketch(
+                doc, ext, sm, math_util, sw_mod, sess, plane_nm, rs_curve,
+                fit_circles=False,
+            )
+            return new_name
 
         # Surface & Solid Reconstruction (System 07 / 09)
         if request.reconstruction_mode != "sketches_only" and len(primary_sketch_names) >= 2:
@@ -561,36 +754,43 @@ def build_solidworks_part(
                     solid_features_created.append(sfeat)
                 else:
                     warnings.append("Direct closed Solid Loft failed; falling back to Surface Loft.")
-                    surf_f, surf_note = _create_surface_loft(doc, ext, part, sw_mod, c, primary_sketch_names)
-                    if surf_note:
-                        warnings.append(surf_note)
-                    if surf_f:
-                        surface_features_created.append(surf_f)
+                    surf_fs, surf_notes = _surface_loft_auto( doc, ext, fm, part, sw_mod, c, primary_sketch_names, resketch=_resketch )
+                    warnings.extend(surf_notes)
+                    surface_features_created.extend(surf_fs)
             elif eff_mode in ("surface_loft", "surface_thicken"):
-                surf_f, surf_note = _create_surface_loft(doc, ext, part, sw_mod, c, primary_sketch_names)
-                if surf_note:
-                    warnings.append(surf_note)
-                if surf_f:
-                    surface_features_created.append(surf_f)
+                surf_fs, surf_notes = _surface_loft_auto( doc, ext, fm, part, sw_mod, c, primary_sketch_names, resketch=_resketch )
+                warnings.extend(surf_notes)
+                if surf_fs:
+                    surface_features_created.extend(surf_fs)
                     if eff_mode == "surface_thicken":
-                        th_f, th_note = _thicken_latest_surface(
-                            doc,
-                            ext,
-                            fm,
-                            part,
-                            sw_mod,
-                            c,
-                            thicken_mm=request.thicken_mm,
-                            direction=request.thicken_direction,
-                        )
-                        if th_note:
-                            warnings.append(th_note)
-                        if th_f:
-                            solid_features_created.append(th_f)
+                        n_sheets, _ = _body_counts(part, c)
+                        if n_sheets != 1:
+                            warnings.append(
+                                f"Thicken skipped: expected 1 knitted surface body but found {n_sheets}."
+                            )
+                        else:
+                            th_f, th_note = _thicken_latest_surface(
+                                doc,
+                                ext,
+                                fm,
+                                part,
+                                sw_mod,
+                                c,
+                                thicken_mm=request.thicken_mm,
+                                direction=request.thicken_direction,
+                            )
+                            if th_note:
+                                warnings.append(th_note)
+                            if th_f:
+                                solid_features_created.append(th_f)
                 else:
                     warnings.append("Surface Loft could not be generated across section sketches.")
 
         doc.ForceRebuild3(False)
+        pruned = _prune_error_features(doc, ext, sw_mod)
+        if pruned:
+            warnings.append(f"Removed rebuild-error features before save: {', '.join(pruned)}.")
+            doc.ForceRebuild3(False)
         if out_path.exists():
             out_path.unlink()
 

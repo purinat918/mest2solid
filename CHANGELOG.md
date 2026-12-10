@@ -5,9 +5,34 @@ Every Git push / version bump MUST append what was **Added**, **Changed**, **Fix
 ---
 
 ## [Unreleased]
-### Planned Next (v0.4.2 — Boundary Trim for Radial Arches & Multi-Contour Loft)
-- Fix `Level 3` Fender Flare Surface Loft (`Boundary Surface` / `InsertNetBlend2` + `InsertSurfaceTrim` for sharp mounting flange corner)
+### Planned Next (v0.4.3)
+- Auto-pick denser `SPINE` section count from arch angle (target <= ~8 deg per section) instead of manual `--sections 20`
+- Edge-fidelity: extend first/last arch sections to the true open boundary (Level 3 `Max` ~17 mm at ends)
 - Support Multi-Contour Loft (`_C02`, `_C03`...) & `mesh.split()` component decomposition (`Level 5` Diffuser)
+
+---
+
+## [0.4.2] - 2026-12-10 — Level 3 Fender Flare: Segmented Loft + Knit Fallback (`P0-B` / TASK-01 partial)
+### Root cause found (SOLIDWORKS 2023 SP5, real COM tests)
+- A single 8-profile `InsertLoftRefSurface2` on the `SPINE` fan-plane sections is rejected (`Solids=0`). Pairwise lofts succeed except one pair whose raw (unevenly spaced) spline is rejected in context; the same pair loft succeeds after arc-length resampling.
+- `Surface Knit` (`InsertSewRefSurface`) only works when bodies are selected with `Mark=1` (`SelectByID2(name, "SURFACEBODY", ..., Mark=1)`).
+- `SaveAs3` returned `code=64` (rebuild error) when failed Thicken/Knit features stayed in the tree.
+
+### Added
+- **Segmented Loft + Knit fallback (`src/mesh2cad/sw_bridge.py`)**: `_surface_loft_auto` -> single loft, else `_create_segmented_surface_loft` (adjacent pair lofts on 48-pt arc-length-resampled profiles, per-pair retry with 64/32/24 pts) -> `_knit_all_sheets` (tolerance ladder 0.01/0.1/0.5/1.0 mm).
+- `_resample_curve_uniform` (uniform arc-length resampling; unit test added).
+- `_prune_error_features`: deletes rebuild-error features before save so `.SLDPRT` saves cleanly.
+- **Thicken ladder**: if the requested thickness fails (tight curvature) retry 2.5/2.0/1.5/1.0 mm and report the thickness actually built in warnings; failed attempts are pruned.
+
+### Verified (real SOLIDWORKS 2023 COM)
+- `Level3_Auto_Fender_Flare_Lip.stl`, `axis=SPINE`, `surface_thicken`:
+  - 8 sections, 3 mm: surface knitted to 1 body, Thicken failed (`Solids=0`) -> 1 mm: `1 Solid Body`, `35,891 mm^3`, `Mean=2.53 mm` (sagitta error: 8 sections over a ~180 deg arch is too coarse).
+  - **20 sections, 3 mm: `1 Solid Body`, `117,820 mm^3`, `Mean=0.426 mm`, `RMS=1.142 mm`, `P95=0.736 mm`, `Max=17.1 mm`, `84.0%` within 0.50 mm** (Max is at the open end rims — not yet fixed).
+- `pytest tests` (incl. real SOLIDWORKS Level 1/2): **14 passed** (134.66 s).
+
+### Known limitations
+- Level 3 needs `--sections 20` (default 8 is too coarse for 180 deg arches). End rims still deviate (`Max` ~17 mm).
+- No automated pytest for the Level 3 SOLIDWORKS path yet (verified manually, ~5 min run).
 
 ---
 

@@ -24,7 +24,7 @@ Generated via `samples/generate_fiberglass_suite.py`:
 ---
 
 ## 2. Current Status Snapshot (Updated: 2026-12-10)
-- **Current Version:** `v0.4.1` (Auto-Decimation for >60k Scans + Spine-Normal/Radial Slicing + High-Noise Outlier Clamping + CAD Inspection)
+- **Current Version:** `v0.4.2` (Level 3 Segmented Loft + Knit fallback + Thicken ladder; Auto-Decimation >60k; Spine/Radial Slicing; Outlier Clamping; CAD Inspection)
 - **Git Remote:** `https://github.com/purinat918/mest2solid.git` (`main` branch; local repo `user.email = purinat918@gmail.com`)
 - **Verified Environment:**
   - OS: Windows 11 Pro 64-bit (`10.0.26100`), Intel UHD Graphics 620
@@ -34,7 +34,7 @@ Generated via `samples/generate_fiberglass_suite.py`:
 ### Verified 6-Level Fiberglass Test Status
 - **Level 1 (`Hood Scoop`, open shell):** `z_up_pca` + auto `Axis=X` (`surface_thicken` 3 mm) -> **1 Solid Body (`72,790 mm^3`) + Inspection PASSED**
 - **Level 2 (`Hydrofoil Fin`, closed airfoil):** `z_up_pca` + auto `Axis=Z` (`solid_loft`) -> **1 Solid Body (`181,388 mm^3`) + Inspection PASSED (`mean < 0.5 mm`)**
-- **Level 3 (`Fender Flare`, 180-deg wheel arch):** `axis=SPINE` extracts 8 clean single-contour radial sections; SW Loft on sharp flange lip needs **2-Direction Boundary / Trim (`TASK-01`)**
+- **Level 3 (`Fender Flare`, 180-deg wheel arch):** `axis=SPINE --sections 20` + `surface_thicken 3 mm` -> **1 Solid Body (`117,820 mm^3`), `Mean=0.426 mm`, `P95=0.736 mm`, `84%` within 0.5 mm** (v0.4.2). Remaining: `Max=17 mm` at open end rims; default 8 sections is too coarse (Mean 2.5 mm) - always use >=20 for 180-deg arches.
 - **Level 4 (`Noisy Shin Guard`, 0.12 mm jitter + hole):** `smooth_iters=5` + `surface_thicken` 3 mm -> **1 Solid Body (`95,062 mm^3`), `Mean=0.691 mm`**
 - **Level 5 (`Twin-Channel Diffuser`, multi-component):** Currently lofts primary `_C01` contour only (base plate `223,700 mm^3`); requires **Multi-Component Split + Multi-Contour Loft (`TASK-02`)**
 - **Level 6 (`High-Noise Spoiler`, 25k tris, 0.32 mm jitter + spikes):** `smooth_iters=6` + `axis=SPINE` + `surface_thicken` 3 mm -> **1 Solid Body (`74,122 mm^3`), `Mean=0.982 mm` (`81.3%` <= 1.0 mm) PASSED**
@@ -49,7 +49,7 @@ Generated via `samples/generate_fiberglass_suite.py`:
 | **05 Reference Gen** | Adaptive slicing (`0.3%` margin), auto-axis, seam align, circle & spline | **DONE (v0.2.2)** | `src/mesh2cad/reference.py` |
 | **06 CAD Sketch Gen** | Early-bound SW 2023 COM: Planes, 2D Sketches, 3D Curves, `.SLDPRT` | **DONE (v0.1.0)** | `src/mesh2cad/sw_bridge.py` |
 | **07 Surface Gen** | `InsertLoftRefSurface2` with tangency & grazing-end fallback | **DONE (v0.2.1)** | `src/mesh2cad/sw_bridge.py` |
-| **08 Surface Repair** | Multi-patch gap detection, Boundary/Trim & `InsertSewRefSurface` | **TODO (TASK-01)** | — |
+| **08 Surface Repair** | Segmented-loft patches + `InsertSewRefSurface` knit (Mark=1 selection) + error-feature pruning | **PARTIAL (v0.4.2)**; Boundary/Trim for end rims TODO | `src/mesh2cad/sw_bridge.py` |
 | **09 Solid Gen** | Closed `InsertProtrusionBlend2` + Open-shell `FeatureBossThicken` | **DONE (v0.2.0)** | `src/mesh2cad/sw_bridge.py` |
 | **10 Inspection** | Exact Mesh-to-CAD distance (`Mean/RMS/P95/Max`), BBox delta & 3D Heatmap | **DONE (v0.3.0)** | `src/mesh2cad/inspection.py` |
 | **11 Mold Design** | Draft, Parting Line, Shrinkage, Core/Cavity (gated) | **TODO (Future)** | — |
@@ -58,6 +58,10 @@ Generated via `samples/generate_fiberglass_suite.py`:
 ---
 
 ## 3. Verified SOLIDWORKS 2023 COM Pitfalls (DO NOT RE-LEARN)
+- **[v0.4.2] Knit:** `fm.InsertSewRefSurface(False, False, True, tol_m, 0.0)` only works if sheet bodies are selected via `ext.SelectByID2(body_name, "SURFACEBODY", ..., Mark=1)` (Mark=0 returns None; `IBody2.Select2` did not merge).
+- **[v0.4.2] `SaveAs3` code `64`** = rebuild error: failed Loft/Thicken/Knit features left in the tree. Call `_prune_error_features` before saving; never count bodies alone to detect success (an errored Thicken still adds a body).
+- **[v0.4.2] Loft rejects raw unevenly-spaced splines** in a full document even when the same pair lofts alone: resample profiles by arc length (`_resample_curve_uniform`) and loft adjacent pairs, then knit.
+- **[v0.4.2] Arch sections:** 8 sections over a ~180 deg arch gives ~2.5 mm mean deviation (chord error); use >= 20.
 1. **Units:** SOLIDWORKS API uses **meters** and **radians** internally. Always convert `mm * 0.001`.
 2. **Early Binding:** Always use `gencache.EnsureModule` for `sldworks.tlb` (`{83A33D31-27C5-11CE-BFD4-00400513BB57}`, `31.0`) and `swconst.tlb` (`{4687F359-55D0-4CD3-B6CF-2EB42C11F989}`, `31.0`), and wrap raw COM returns via `sw_mod.IModelDoc2(raw._oleobj_)`.
 3. **Renaming `RefPlane`:** `IFeatureManager.InsertRefPlane(...)` returns `IRefPlane` (NOT `IFeature`). Casting it directly to `IFeature` and setting `.Name` throws `Type mismatch`. Always rename via `doc.FeatureByPositionReverse(0)`.

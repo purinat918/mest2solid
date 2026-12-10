@@ -39,8 +39,9 @@
 
 เรียงตามลำดับความคุ้มค่า (Impact สูงสุดต่อ 1 รอบพัฒนา):
 
-1. **[P0 — สำคัญสุด] 2-Direction Boundary Surface & Surface Trim (`TASK-01`):**
-   - **จุดอ่อนตอนนี้:** `Level 3` (มุมหักหน้าแปลนคม) Loft ไม่ผ่าน และขอบเอียงด้านหน้า-หลังของ `Level 4 / 6` มี `Max Deviation` สูงตรงปลาย
+1. **[P0 — แก้ไปบางส่วนใน `v0.4.2`] 2-Direction Boundary Surface & Surface Trim (`TASK-01`):**
+   - **สถานะ v0.4.2 (ทดสอบจริงใน SOLIDWORKS 2023):** `Level 3` สร้าง Solid ได้แล้วด้วย Segmented Loft + Knit (`--sections 20`, 3 mm: `Mean 0.426 mm`, `P95 0.736 mm`, `84%` ภายใน 0.5 mm) แต่ปลายขอบเปิดยังคลาดเคลื่อนสูงสุด ~17 mm และต้องใช้หน้าตัด >= 20 (ค่า 8 ให้ Mean 2.5 mm)
+   - **จุดอ่อนเดิม:** `Level 3` (มุมหักหน้าแปลนคม) Loft ไม่ผ่าน และขอบเอียงด้านหน้า-หลังของ `Level 4 / 6` มี `Max Deviation` สูงตรงปลาย
    - **ต้องพัฒนา:** ดึง **3D Open Boundary Loop** เป็น Guide Rail + ใช้ `InsertNetBlend2` (Boundary Surface) หรือ Loft เลยขอบแล้ว `InsertSurfaceTrim` ตัดแต่งตามเส้นขอบจริง
 2. **[P0 — เสร็จแล้วใน `v0.4.1`] Auto-Decimation สำหรับไฟล์สแกนจริงขนาดใหญ่ (`100k–1M+ tris`):**
    - **สถานะ:** เพิ่ม `auto_decimate=True` (ลดเหลือ `50,000 faces` อัตโนมัติเมื่อ `> 60,000 faces` ก่อน Smooth/Slice) + UI `Target Faces` & `Auto-decimate > 60k faces` + CLI `--target-faces` / `--no-auto-decimate` แล้ว (`fast-simplification`) ทดสอบผ่านบนไฟล์ `81,920 faces` (`81,920 -> ~50,000`)
