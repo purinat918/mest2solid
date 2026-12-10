@@ -1,7 +1,7 @@
 # AI_HANDOFF.md — Agent Continuity & Low-Token Recovery Protocol
 
 > **For any AI Coding Agent (Antigravity, Claude Code, Codex, Cursor, etc.):**
-> Read ONLY this file and `CHANGELOG.md` first (~120 lines) before opening source files.
+> Read ONLY this file, `CHANGELOG.md`, and `docs/DEVELOPMENT_METRICS.md` first before opening source files.
 > Do NOT spend tokens rediscovering SOLIDWORKS COM quirks or scanning the whole repo.
 
 ---

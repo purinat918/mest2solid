@@ -70,6 +70,7 @@ cd C:\Users\User\.gemini\antigravity\scratch\mesh2cad
 ## เอกสารในโปรเจกต์
 - [AI_HANDOFF.md](AI_HANDOFF.md) — สรุปสถานะสำหรับ AI Agent ตัวถัดไป (อ่านก่อนแก้โค้ด)
 - [CHANGELOG.md](CHANGELOG.md) — บันทึกประวัติการอัปเดตและสิ่งที่เพิ่ม/แก้ไขในแต่ละเวอร์ชัน Git
+- [docs/DEVELOPMENT_METRICS.md](docs/DEVELOPMENT_METRICS.md) — ตัวชี้วัดการพัฒนา (KPIs), ผลประเมินความสมบูรณ์แต่ละระดับ และรายการจุดที่ต้องปรับปรุง
 - [docs/USER_GUIDE_TH.md](docs/USER_GUIDE_TH.md) — คู่มือการใช้งานภาษาไทย (UI & CLI)
 - [docs/FEASIBILITY_AND_ARCHITECTURE.md](docs/FEASIBILITY_AND_ARCHITECTURE.md) — ผลวิเคราะห์ความเป็นไปได้และสถาปัตยกรรม Hybrid 3 ชั้น
 - [docs/API.md](docs/API.md) — เอกสาร API ของแต่ละโมดูล
