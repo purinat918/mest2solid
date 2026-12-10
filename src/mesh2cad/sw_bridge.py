@@ -167,6 +167,30 @@ def _create_ref_plane(
     return actual_name
 
 
+def _create_custom_plane(
+    doc,
+    sw_mod,
+    session: SolidWorksSession,
+    origin_mm: tuple[float, float, float],
+    u_axis: tuple[float, float, float],
+    v_axis: tuple[float, float, float],
+    desired_name: str,
+) -> str:
+    """Create a custom 3D tilted Reference Plane via CreatePlaneFixed2 (in meters)."""
+    doc.ClearSelection2(True)
+    ox, oy, oz = origin_mm[0] * 0.001, origin_mm[1] * 0.001, origin_mm[2] * 0.001
+    step = 0.02  # 20 mm basis span in meters
+    p1 = session.variant_doubles([ox, oy, oz])
+    p2 = session.variant_doubles([ox + u_axis[0] * step, oy + u_axis[1] * step, oz + u_axis[2] * step])
+    p3 = session.variant_doubles([ox + v_axis[0] * step, oy + v_axis[1] * step, oz + v_axis[2] * step])
+    plane_raw = doc.CreatePlaneFixed2(p1, p2, p3, True)
+    if plane_raw is None:
+        raise RuntimeError(f"CreatePlaneFixed2 failed for custom plane '{desired_name}'.")
+    actual_name = _rename_latest_feature(doc, sw_mod, desired_name)
+    doc.ClearSelection2(True)
+    return actual_name
+
+
 def _draw_curve_in_2d_sketch(
     doc,
     ext,
@@ -468,18 +492,29 @@ def build_solidworks_part(
         fm = sw_mod.IFeatureManager(doc.FeatureManager._oleobj_)
         math_util = sw_mod.IMathUtility(sw.GetMathUtility()._oleobj_)
 
-        base_plane = _base_plane_for_axis(ref_set.axis)
         plane_map: dict[str, str] = {}
 
-        seen_planes: dict[str, float] = {}
+        seen_planes: dict[str, SectionCurve2D] = {}
         for curve in ref_set.curves:
             if curve.plane_name not in seen_planes:
-                seen_planes[curve.plane_name] = curve.offset_mm
+                seen_planes[curve.plane_name] = curve
 
-        for desired_plane, offset_mm in seen_planes.items():
-            actual_plane = _create_ref_plane(
-                doc, ext, fm, sw_mod, c, base_plane, offset_mm, desired_plane
-            )
+        for desired_plane, rep_curve in seen_planes.items():
+            if rep_curve.axis == "CUSTOM" or ref_set.axis == "SPINE":
+                actual_plane = _create_custom_plane(
+                    doc,
+                    sw_mod,
+                    sess,
+                    rep_curve.plane_origin_mm,
+                    rep_curve.plane_u_axis,
+                    rep_curve.plane_v_axis,
+                    desired_plane,
+                )
+            else:
+                base_plane = _base_plane_for_axis(ref_set.axis)
+                actual_plane = _create_ref_plane(
+                    doc, ext, fm, sw_mod, c, base_plane, rep_curve.offset_mm, desired_plane
+                )
             plane_map[desired_plane] = actual_plane
             planes_created.append(actual_plane)
 

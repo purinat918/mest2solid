@@ -37,7 +37,7 @@ def run_mvp_pipeline(
     unit_confirmed: bool = True,
     alignment: Literal["none", "pca", "z_up_pca"] = "z_up_pca",
     smooth_iterations: int = 0,
-    axis: Literal["X", "Y", "Z"] = "Z",
+    axis: Literal["X", "Y", "Z", "SPINE"] = "Z",
     num_sections: int = 8,
     strategy: Literal["uniform", "adaptive"] = "adaptive",
     tolerances: ToleranceProfile | None = None,
@@ -179,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--unit", choices=["mm", "cm", "m", "inch"], default="mm")
     p_run.add_argument("--align", choices=["none", "pca", "z_up_pca"], default="z_up_pca")
     p_run.add_argument("--smooth-iters", type=int, default=0, help="Taubin noise smoothing iterations (e.g. 4-8 for noisy 3D scans)")
-    p_run.add_argument("--axis", choices=["X", "Y", "Z"], default="Z")
+    p_run.add_argument("--axis", choices=["X", "Y", "Z", "SPINE"], default="Z")
     p_run.add_argument("--sections", type=int, default=8)
     p_run.add_argument("--strategy", choices=["uniform", "adaptive"], default="adaptive")
     p_run.add_argument("--curve-tol", type=float, default=0.05, help="Curve fit tolerance in mm")

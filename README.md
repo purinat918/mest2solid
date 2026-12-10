@@ -5,10 +5,10 @@
 
 ---
 
-## สถานะการพัฒนาล่าสุด (Current Status: `v0.3.0` — Mesh → Auto-Axis → Surface/Solid + CAD Deviation Inspection)
+## สถานะการพัฒนาล่าสุด (Current Status: `v0.4.0` — Spine-Normal Slicing, High-Noise Scan Smoothing & CAD Inspection)
 - **GitHub Repository:** `https://github.com/purinat918/mest2solid.git` (`main`)
-- **ความสามารถหลักล่าสุด (`v0.3.0`):** เพิ่ม `Scan Smooth` (Taubin ลด Noise โดยล็อกขอบ), ปุ่มย้อนกลับต้นฉบับ (`Rewind to Original`), และ **ระบบตรวจความคลาดเคลื่อน Mesh-to-CAD (`Mean/RMS/P95/Max mm` + Heatmap 3D)**
-- **ข้อจำกัดที่ทราบใน `v0.3.0`:** งานขอบเฉียง/โค้งตัว U (เช่น `Level 3`) และงานหลายชิ้นประกอบกัน (เช่น `Level 5`) ยังรออัปเกรด Custom Spine-Normal/Boundary Trim (`TASK-01`) และ Multi-Contour (`TASK-02`) ใน [AI_HANDOFF.md](AI_HANDOFF.md)
+- **ความสามารถหลักล่าสุด (`v0.4.0`):** เพิ่ม `axis="SPINE"` (ตัดหน้าตัดตามแนวโค้ง/กระดูกสันหลังด้วย `CreatePlaneFixed2`), ตัวตัด Spike Noise ของ 3D Scan, และทดสอบสำเร็จบน **Level 6 (25,182 หน้า, Noise 0.32 mm → 1 Solid Body)**
+- **ข้อจำกัดที่ทราบใน `v0.4.0`:** งานขอบหน้าแปลนหักมุมคมบนโค้งตัว U (`Level 3`) และงานหลายชิ้นแยกส่วน (`Level 5`) รออัปเกรด Boundary Trim (`TASK-01`) และ Multi-Contour (`TASK-02`) ใน [AI_HANDOFF.md](AI_HANDOFF.md)
 
 > **สำหรับ AI Agent ที่เข้ามาทำต่อ:** โปรดอ่าน [AI_HANDOFF.md](AI_HANDOFF.md) และ [CHANGELOG.md](CHANGELOG.md) ก่อนเริ่มแก้โค้ด เพื่อรับทราบสถาปัตยกรรม ปัญหา COM ที่แก้แล้ว และคิวงานถัดไปโดยไม่เปลือง Token
 

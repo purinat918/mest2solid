@@ -249,8 +249,64 @@ def make_level5_auto_twin_diffuser(out_path: Path) -> Path:
     return out_path
 
 
+def make_level6_auto_spoiler_high_noise(out_path: Path) -> Path:
+    """Level 6 (High-Noise Dense Scan): Swept fiberglass rear lip spoiler (~25,000 tris).
+
+    Simulates a dense real 3D scanner output with:
+    - 25k+ triangles (~1.2 mm triangle edge)
+    - Swept/angled front-back & end rims
+    - High Gaussian jitter (sigma=0.32 mm) + 1% outlier spikes (~1.2 mm)
+    - 3 floating stray scan artifacts + tilted off-origin pose
+    """
+    rng = np.random.default_rng(77)
+    nu, nv = 80, 160  # 2 * 79 * 159 = 25,122 triangles
+    u = np.linspace(0.0, 1.0, nu)
+    v = np.linspace(-1.0, 1.0, nv)
+
+    grid = np.zeros((nu, nv, 3), dtype=float)
+    for iv, s in enumerate(v):
+        # Swept arch along span X (-140..140 mm) with curved back-sweep and angled tip taper
+        x_base = 140.0 * s
+        arch_z = 16.0 * (1.0 - s * s)
+        back_sweep_y = 28.0 * (s * s)
+        chord = 88.0 * (1.0 - 0.22 * (s * s))
+        skew_x = 18.0 * s  # tilts leading-to-trailing edge at ends!
+        for iu, t in enumerate(u):
+            x = x_base + skew_x * (t - 0.5)
+            y = back_sweep_y + chord * t
+            # Cambered spoiler airfoil upper skin
+            camber = 24.0 * np.sin(np.pi * (t ** 0.78)) * (1.0 - 0.15 * (s * s))
+            z = arch_z + camber
+            grid[iu, iv] = [x, y, z]
+
+    mesh = _grid_to_mesh(grid, wrap_u=False)
+
+    # High scanner jitter + 1% outlier spikes
+    n_v = len(mesh.vertices)
+    noise = rng.normal(0.0, 0.32, size=n_v)
+    spike_mask = rng.random(n_v) < 0.01
+    noise[spike_mask] += rng.choice([-1.2, 1.2], size=int(np.sum(spike_mask)))
+    mesh.vertices += mesh.vertex_normals * noise[:, None]
+
+    # Add 3 stray floating scan noise fragments
+    fragments = [mesh]
+    for pos, rad in [([170.0, 90.0, 50.0], 1.4), ([-165.0, 15.0, 10.0], 1.1), ([10.0, 125.0, 65.0], 1.3)]:
+        frag = trimesh.creation.icosphere(subdivisions=0, radius=rad)
+        frag.apply_translation(pos)
+        fragments.append(frag)
+
+    combined = trimesh.util.concatenate(fragments)
+    R = trimesh.transformations.euler_matrix(np.radians(18.0), np.radians(-24.0), np.radians(30.0))
+    combined.apply_transform(R)
+    combined.apply_translation([-60.0, 45.0, 90.0])
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    combined.export(str(out_path))
+    return out_path
+
+
 def generate_fiberglass_suite(target_dir: str | Path) -> list[Path]:
-    """Generate all 5 difficulty levels plus a Thai README guide in target_dir."""
+    """Generate all 6 difficulty levels plus a Thai README guide in target_dir."""
     out = Path(target_dir)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -260,32 +316,34 @@ def generate_fiberglass_suite(target_dir: str | Path) -> list[Path]:
         make_level3_auto_fender_flare(out / "Level3_Auto_Fender_Flare_Lip.stl"),
         make_level4_sports_shinguard_noisy(out / "Level4_Sports_ShinGuard_NoisyScan.stl"),
         make_level5_auto_twin_diffuser(out / "Level5_Auto_TwinChannel_Diffuser.stl"),
+        make_level6_auto_spoiler_high_noise(out / "Level6_Auto_Spoiler_HighNoiseScan.stl"),
     ]
 
-    guide = """ชุดไฟล์ทดสอบ 5 ระดับสำหรับงานชิ้นส่วนไฟเบอร์กลาส (อุปกรณ์กีฬา & ชิ้นส่วนรถยนต์)
+    guide = """ชุดไฟล์ทดสอบ 6 ระดับสำหรับงานชิ้นส่วนไฟเบอร์กลาส (อุปกรณ์กีฬา & ชิ้นส่วนรถยนต์)
 หน่วยของทุกไฟล์: มิลลิเมตร (mm)
 
 1. Level1_Auto_Hood_Scoop_Shell.stl (ระดับ 1 - ง่าย)
    - ชิ้นงาน: สกู๊ปฝากระโปรงหน้ารถยนต์ (Open Surface Shell)
-   - เหมาะกับ: ตัดแกน Z, สร้าง B-Spline Surface Loft + Thicken (ความหนาไฟเบอร์ ~3 mm) เป็น Solid
+   - เหมาะกับ: Surface Loft + Thicken (ความหนาไฟเบอร์ ~3 mm) เป็น Solid
 
 2. Level2_Sports_Hydrofoil_Fin_Solid.stl (ระดับ 2 - ง่ายถึงปานกลาง)
    - ชิ้นงาน: ครีบหางเสือ/ไฮโดรฟอยล์กีฬาทางน้ำ (Closed Watertight Airfoil)
-   - เหมาะกับ: ตัดแกน Z แบบ Adaptive, B-Spline Loft + ปิดหัวท้ายเป็น Watertight Solid
+   - เหมาะกับ: Adaptive Slicing + Closed Solid Loft
 
-3. Level3_Auto_Fender_Flare_Lip.stl (ระดับ 3 - ปานกลาง)
-   - ชิ้นงาน: คิ้วล้อรถยนต์พร้อมขอบหน้าแปลนยึดน็อต (Open Shell + จุดหักมุมหน้าแปลน)
-   - เหมาะกับ: จัดแนว z_up_pca, ทดสอบ Adaptive Slicing ตรงบริเวณขอบหน้าแปลน + Thicken เป็น Solid
+3. Level3_Auto_Fender_Flare_Lip.stl (ระดับ 3 - ปานกลาง: โค้งตัว U / ขอบเอียง)
+   - ชิ้นงาน: คิ้วล้อรถยนต์โค้ง 180 องศาพร้อมขอบหน้าแปลนยึด (Open Shell)
+   - เหมาะกับ: ทดสอบ Spine-Normal / Radial Slicing ตามแนวโค้ง + Thicken เป็น Solid
 
-4. Level4_Sports_ShinGuard_NoisyScan.stl (ระดับ 4 - ยาก: จำลอง 3D Scan จริง)
-   - ชิ้นงาน: สนับแข้งไฟเบอร์กลาส (เอียงออกจากแกน, มี Noise 0.12 mm, รูโหว่เล็ก, เศษสแกนลอย)
-   - เหมาะกับ: ทดสอบ Clean & Align (ลบเศษลอย, อุดรู, PCA Align) + Smoothing B-Spline
+4. Level4_Sports_ShinGuard_NoisyScan.stl (ระดับ 4 - ยาก: 3D Scan มี Noise 0.12 mm)
+   - ชิ้นงาน: สนับแข้งไฟเบอร์กลาส (เอียง, มี Noise, รูโหว่เล็ก, เศษสแกนลอย)
+   - เหมาะกับ: Clean & Align + Taubin Smooth + Surface Thicken
 
-5. Level5_Auto_TwinChannel_Diffuser.stl (ระดับ 5 - ยากมาก)
+5. Level5_Auto_TwinChannel_Diffuser.stl (ระดับ 5 - ยากมาก: หลายชิ้น/หลายครีบ)
    - ชิ้นงาน: ดิฟฟิวเซอร์ท้ายรถพร้อมครีบ 4 แถว (Multiple Contours ต่อชั้นหน้าตัด)
-   - เหมาะกับ: ทดสอบการแยกหลาย Contour ต่อ Plane และงาน Multi-Feature Solid
 
-หมายเหตุ: บน Desktop ของคุณมีไฟล์ Sample_Scan_Hydrofoil_Wing.stl อยู่แล้ว สามารถนำมาเทียบทดสอบเพิ่มเติมได้เช่นกัน
+6. Level6_Auto_Spoiler_HighNoiseScan.stl (ระดับ 6 - สแกนละเอียด ~25,000 หน้า + High Noise 0.32 mm + Outliers)
+   - ชิ้นงาน: สปอยเลอร์ท้ายรถไฟเบอร์กลาส ขอบเฉียง-โค้ง, Noise สูง + จุดเด้ง 1.2 mm + เอียงจากแกน
+   - เหมาะกับ: ทดสอบระบบลด Noise ขั้นสูง (Outlier Clamp + Taubin Smooth) + Spine-Normal Slicing + Inspection
 """
     (out / "README_TEST_SUITE.txt").write_text(guide, encoding="utf-8")
     return files

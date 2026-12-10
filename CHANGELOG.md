@@ -5,10 +5,22 @@ Every Git push / version bump MUST append what was **Added**, **Changed**, **Fix
 ---
 
 ## [Unreleased]
-### Planned Next (v0.4.0 — Angled Boundary Curves, Multi-Contour Loft & Mold Prep)
-- **Boundary-Exact Surfacing (`Level 3` / Angled Edges):** Extract 3D open boundary edge loops + spine-normal custom planes + SOLIDWORKS 2-direction Boundary Surface (`InsertNetBlend2`) / Surface Trim (`InsertSurfaceTrim`) so angled front/back rims are never clipped.
-- **Multi-Contour & Multi-Body Decomposition (`Level 5`):** Loft secondary contour tracks (`_C02`, `_C03`...) and split multi-component scans (`mesh.split()`).
-- **Neutral CAD Export:** Export `.STEP` / `.IGES` alongside `.SLDPRT` in `09_Export/`.
+### Planned Next (v0.4.1 — Boundary Trim for Radial Arches & Multi-Contour Loft)
+- Fix `Level 3` Fender Flare Surface Loft (`Boundary Surface` / `InsertNetBlend2` + `InsertSurfaceTrim` for sharp mounting flange corner)
+- Support Multi-Contour Loft (`_C02`, `_C03`...) & `mesh.split()` component decomposition (`Level 5` Diffuser)
+
+---
+
+## [0.4.0] - 2026-12-10 — Spine-Normal/Radial Slicing, Outlier Clamping & Level 6 High-Noise Scan
+### Added
+- **Curved Spine-Normal & Radial Arch Slicing (`axis="SPINE"` in `src/mesh2cad/reference.py`, `sw_bridge.py`, `cli.py`, `ui.py`)**: Detects U-shaped arches (>65 deg bend) to generate radial fan planes, or fits a 3D B-spline centerline spine for swept parts, creating tilted 3D Reference Planes in SOLIDWORKS via `IModelDoc2.CreatePlaneFixed2`.
+- **High-Noise Scanner Outlier Clamping & Boundary Smoothing (`src/mesh2cad/prep.py`)**: Added `_clamp_scanner_outliers` (1-ring spike removal) + corner-preserving tangential boundary smoothing inside `_taubin_smooth_preserve_boundaries`.
+- **Level 6 High-Noise Dense Scan (`samples/generate_fiberglass_suite.py`)**: Added `Level6_Auto_Spoiler_HighNoiseScan.stl` (~25,182 triangles, 0.32 mm jitter, 1% 1.2 mm outlier spikes, 3 stray fragments, tilted swept geometry).
+
+### Verified
+- `pytest -v`: **12/12 tests passed** (`134.40s`).
+- `Level6_Auto_Spoiler_HighNoiseScan.stl` (`z_up_pca`, `smooth_iters=6`, `axis=SPINE`, `surface_thicken=3.0 mm`): cleaned `25,182 -> 25,122` faces, built **`1 Solid Body` (`74,122.3 mm^3`, `241,863 B` `.SLDPRT`)**, inspected `Mean=0.982 mm` (`81.3%` within `1.00 mm`).
+- `Level3_Auto_Fender_Flare_Lip.stl` (`axis=SPINE`): cleanly extracted 8 single-contour radial arch sections (SOLIDWORKS Loft on sharp flange lip still requires 2-direction Boundary/Trim in `v0.4.1`).
 
 ---
 

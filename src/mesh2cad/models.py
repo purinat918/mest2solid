@@ -184,7 +184,7 @@ class ReferenceCurveSet(BaseModel):
     """Output of System 05 — Reference Generator."""
 
     source_mesh_path: str
-    axis: Literal["X", "Y", "Z"]
+    axis: Literal["X", "Y", "Z", "SPINE"]
     strategy: Literal["uniform", "adaptive"]
     plane_offsets_mm: list[float]
     curves: list[SectionCurve2D]

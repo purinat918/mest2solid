@@ -23,20 +23,21 @@ Generated via `samples/generate_fiberglass_suite.py`:
 
 ---
 
-## 2. Current Status Snapshot (Updated: 2026-12-07)
-- **Current Version:** `v0.3.0` (3D Scan Smoothing + Rewind + Auto-Axis + Surface/Solid + CAD Deviation Inspection & 3D Heatmap)
+## 2. Current Status Snapshot (Updated: 2026-12-10)
+- **Current Version:** `v0.4.0` (Spine-Normal/Radial Slicing + High-Noise Outlier Clamping + CAD Inspection)
 - **Git Remote:** `https://github.com/purinat918/mest2solid.git` (`main` branch; local repo `user.email = purinat918@gmail.com`)
 - **Verified Environment:**
   - OS: Windows 11 Pro 64-bit (`10.0.26100`), Intel UHD Graphics 620
   - Python: `3.13.4` inside `.venv` (`C:\Users\User\.gemini\antigravity\scratch\mesh2cad\.venv\Scripts\python.exe`)
   - CAD: **SOLIDWORKS 2023 SP5.0 (`31.5.0.0052`)**, active FlexNet license + ScanTo3D (`swngre.dll` loadable via COM)
 
-### Verified 5-Level Fiberglass Test Status
+### Verified 6-Level Fiberglass Test Status
 - **Level 1 (`Hood Scoop`, open shell):** `z_up_pca` + auto `Axis=X` (`surface_thicken` 3 mm) -> **1 Solid Body (`72,790 mm^3`) + Inspection PASSED**
 - **Level 2 (`Hydrofoil Fin`, closed airfoil):** `z_up_pca` + auto `Axis=Z` (`solid_loft`) -> **1 Solid Body (`181,388 mm^3`) + Inspection PASSED (`mean < 0.5 mm`)**
-- **Level 3 (`Fender Flare`, 180-deg wheel arch):** Straight X planes split arch legs into 2 disconnected contours -> needs **Boundary Curves + Spine-Normal / Radial Slicing (`TASK-01`)**
-- **Level 4 (`Noisy Shin Guard`, open scan w/ debris+hole):** `smooth_iters=5` + `surface_thicken` 3 mm -> **1 Solid Body (`95,062 mm^3`), `Mean=0.691 mm` (`84.0%` <= `0.6 mm`); `Max=19.5 mm` flags skipped oblique end & hole**
-- **Level 5 (`Twin-Channel Diffuser`, multi-component):** Currently lofts primary `_C01` contour only (base plate `223,700 mm^3`); secondary `_C02` circles & thin parallel strake fins require **Multi-Component Split + Multi-Contour Loft (`TASK-02`)**
+- **Level 3 (`Fender Flare`, 180-deg wheel arch):** `axis=SPINE` extracts 8 clean single-contour radial sections; SW Loft on sharp flange lip needs **2-Direction Boundary / Trim (`TASK-01`)**
+- **Level 4 (`Noisy Shin Guard`, 0.12 mm jitter + hole):** `smooth_iters=5` + `surface_thicken` 3 mm -> **1 Solid Body (`95,062 mm^3`), `Mean=0.691 mm`**
+- **Level 5 (`Twin-Channel Diffuser`, multi-component):** Currently lofts primary `_C01` contour only (base plate `223,700 mm^3`); requires **Multi-Component Split + Multi-Contour Loft (`TASK-02`)**
+- **Level 6 (`High-Noise Spoiler`, 25k tris, 0.32 mm jitter + spikes):** `smooth_iters=6` + `axis=SPINE` + `surface_thicken` 3 mm -> **1 Solid Body (`74,122 mm^3`), `Mean=0.982 mm` (`81.3%` <= 1.0 mm) PASSED**
 
 ### Module Progress Tracker (Systems 01–12)
 | System | Module | Status | Implementation File |

@@ -389,35 +389,176 @@ def _resample_and_fit_spline(
         return sampled_2d, 1, [], [(float(p[0]), float(p[1])) for p in sampled_2d], total_len, 0.0
 
 
+def _build_orthonormal_frame(normal: np.ndarray, hint_up: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return unit (normal, u_axis, v_axis) right-handed frame."""
+    n = normal / (np.linalg.norm(normal) + 1e-12)
+    ref = hint_up if hint_up is not None else np.array([0.0, 0.0, 1.0])
+    if abs(float(np.dot(n, ref))) > 0.92:
+        ref = np.array([0.0, 1.0, 0.0]) if abs(n[1]) < 0.9 else np.array([1.0, 0.0, 0.0])
+    u = np.cross(ref, n)
+    u /= np.linalg.norm(u) + 1e-12
+    v = np.cross(n, u)
+    v /= np.linalg.norm(v) + 1e-12
+    return n, u, v
+
+
+def compute_spine_planes(
+    mesh: trimesh.Trimesh,
+    num_sections: int = 10,
+    end_margin_fraction: float = 0.005,
+) -> list[tuple[float, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]]:
+    """Compute custom curved/radial section planes along a mesh's arch or centerline spine.
+
+    Returns list of (param_value, origin_mm, normal, u_axis, v_axis, radial_filter_dir_or_None).
+    """
+    if num_sections < 2:
+        raise ValueError("num_sections must be >= 2.")
+
+    verts = mesh.vertices
+    bmin, bmax = mesh.bounds
+    dims = bmax - bmin
+    order = np.argsort(dims)[::-1]
+    ax0, ax1, ax2 = int(order[0]), int(order[1]), int(order[2])
+
+    # Bin along longest axis (ax0) to estimate centerline spine in 3D
+    lo0, hi0 = float(bmin[ax0]), float(bmax[ax0])
+    n_slabs = 20
+    edges = np.linspace(lo0, hi0, n_slabs + 1)
+    slab_pts: list[np.ndarray] = []
+    for k in range(n_slabs):
+        mask = (verts[:, ax0] >= edges[k]) & (verts[:, ax0] <= edges[k + 1])
+        if np.sum(mask) >= 3:
+            slab_pts.append(np.mean(verts[mask], axis=0))
+
+    # Check if the part forms a U-arch in the (ax0, ax1) plane
+    if len(slab_pts) >= 6:
+        sp = np.asarray(slab_pts, dtype=float)
+        uv = sp[:, [ax0, ax1]]
+        A = np.column_stack([2.0 * uv[:, 0], 2.0 * uv[:, 1], np.ones(len(uv))])
+        b_vec = uv[:, 0] ** 2 + uv[:, 1] ** 2
+        try:
+            sol, *_ = np.linalg.lstsq(A, b_vec, rcond=None)
+            cx, cy, c0 = float(sol[0]), float(sol[1]), float(sol[2])
+            r_sq = c0 + cx * cx + cy * cy
+            if r_sq > 1.0:
+                rad = float(np.sqrt(r_sq))
+                radii = np.linalg.norm(uv - np.array([cx, cy]), axis=1)
+                rad_rmse = float(np.sqrt(np.mean((radii - rad) ** 2)))
+                angles = np.unwrap(np.arctan2(uv[:, 1] - cy, uv[:, 0] - cx))
+                ang_span = float(np.max(angles) - np.min(angles))
+                # If deep curved arch (> 65 deg bend and reasonable circular fit), use radial fan planes
+                if ang_span > np.radians(65.0) and rad_rmse < 0.25 * rad:
+                    # Compute exact vertex angular bounds around (cx, cy)
+                    v_angles = np.arctan2(verts[:, ax1] - cy, verts[:, ax0] - cx)
+                    mid_ang = float(np.mean(angles))
+                    # Unwrap vertex angles relative to mid_ang
+                    rel_ang = (v_angles - mid_ang + np.pi) % (2.0 * np.pi) - np.pi
+                    th_min = mid_ang + float(np.min(rel_ang))
+                    th_max = mid_ang + float(np.max(rel_ang))
+                    th_span = th_max - th_min
+                    margin = th_span * end_margin_fraction
+                    thetas = np.linspace(th_min + margin, th_max - margin, num_sections)
+
+                    center_3d = np.mean(verts, axis=0)
+                    center_3d[ax0] = cx
+                    center_3d[ax1] = cy
+                    up_hint = np.zeros(3, dtype=float)
+                    up_hint[ax2] = 1.0
+
+                    planes_out = []
+                    for th in thetas:
+                        r_dir = np.zeros(3, dtype=float)
+                        r_dir[ax0] = np.cos(th)
+                        r_dir[ax1] = np.sin(th)
+                        n_vec = np.zeros(3, dtype=float)
+                        n_vec[ax0] = -np.sin(th)
+                        n_vec[ax1] = np.cos(th)
+                        n_u, u_ax, v_ax = _build_orthonormal_frame(n_vec, hint_up=up_hint)
+                        origin = center_3d + r_dir * rad
+                        planes_out.append((float(np.degrees(th)), origin, n_u, u_ax, v_ax, r_dir))
+                    return planes_out
+        except Exception:
+            pass
+
+    # Fallback: smooth 3D centerline spine perpendicular planes (swept wings/spoilers)
+    if len(slab_pts) < 4:
+        # Straight along longest axis
+        ax_name = ("X", "Y", "Z")[ax0]
+        offsets = compute_plane_offsets(mesh, axis=ax_name, num_sections=num_sections, strategy="adaptive")  # type: ignore[arg-type]
+        n_ax, u_ax, v_ax = AXIS_BASIS[ax_name]
+        return [(off, n_ax * off, n_ax, u_ax, v_ax, None) for off in offsets]
+
+    sp = np.asarray(slab_pts, dtype=float)
+    tck, _ = splprep([sp[:, 0], sp[:, 1], sp[:, 2]], s=len(sp) * 2.0, k=min(3, len(sp) - 1))
+    ts = np.linspace(end_margin_fraction, 1.0 - end_margin_fraction, num_sections)
+    px, py, pz = splev(ts, tck)
+    dx, dy, dz = splev(ts, tck, der=1)
+    up_hint = np.zeros(3, dtype=float)
+    up_hint[ax2] = 1.0
+
+    planes_out = []
+    for idx in range(num_sections):
+        origin = np.array([px[idx], py[idx], pz[idx]], dtype=float)
+        tang = np.array([dx[idx], dy[idx], dz[idx]], dtype=float)
+        n_u, u_ax, v_ax = _build_orthonormal_frame(tang, hint_up=up_hint)
+        planes_out.append((float(origin[ax0]), origin, n_u, u_ax, v_ax, None))
+    return planes_out
+
+
 def generate_reference_curves(
     mesh: trimesh.Trimesh,
     source_mesh_path: str | Path,
     workspace: ProjectWorkspace | None = None,
-    axis: Literal["X", "Y", "Z"] = "Z",
+    axis: Literal["X", "Y", "Z", "SPINE"] = "Z",
     num_sections: int = 10,
     strategy: Literal["uniform", "adaptive"] = "adaptive",
     tolerances: ToleranceProfile | None = None,
     max_points_per_curve: int = 48,
     fit_circles: bool = True,
 ) -> ReferenceCurveSet:
-    """Slice mesh along axis and produce fitted 2D/3D section curves."""
+    """Slice mesh along axis (or curved SPINE) and produce fitted 2D/3D section curves."""
     tol = tolerances or ToleranceProfile()
-    offsets = compute_plane_offsets(
-        mesh,
-        axis=axis,
-        num_sections=num_sections,
-        strategy=strategy,
-    )
-    normal, u_axis, v_axis = AXIS_BASIS[axis]
+
+    if axis == "SPINE":
+        spine_planes = compute_spine_planes(mesh, num_sections=num_sections)
+        plane_specs: list[tuple[str, float, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]] = [
+            (f"REF_PLANE_SPINE_{i:03d}", param, origin, n_vec, u_ax, v_ax, r_filt)
+            for i, (param, origin, n_vec, u_ax, v_ax, r_filt) in enumerate(spine_planes, start=1)
+        ]
+        offsets = [p[1] for p in plane_specs]
+    else:
+        offsets = compute_plane_offsets(
+            mesh,
+            axis=axis,
+            num_sections=num_sections,
+            strategy=strategy,
+        )
+        normal, u_axis, v_axis = AXIS_BASIS[axis]
+        plane_specs = [
+            (f"REF_PLANE_{axis}_{i:03d}", float(off), normal * float(off), normal, u_axis, v_axis, None)
+            for i, off in enumerate(offsets, start=1)
+        ]
 
     curves: list[SectionCurve2D] = []
     prev_primary_pts_2d: np.ndarray | None = None
-    for p_idx, offset in enumerate(offsets, start=1):
-        plane_name = f"REF_PLANE_{axis}_{p_idx:03d}"
-        plane_origin = normal * float(offset)
+    for p_idx, (plane_name, offset, plane_origin, normal, u_axis, v_axis, radial_dir) in enumerate(plane_specs, start=1):
         segs_3d = trimesh.intersections.mesh_plane(mesh, normal, plane_origin)
         if len(segs_3d) == 0:
             continue
+
+        if radial_dir is not None:
+            # Keep only segments on the forward half-plane of the radial ray
+            mids = 0.5 * (segs_3d[:, 0] + segs_3d[:, 1])
+            keep_ray = ((mids - plane_origin) @ radial_dir) > -0.5 * np.linalg.norm(
+                np.max(mesh.bounds[1] - mesh.bounds[0])
+            )
+            # Filter relative to arch center (plane_origin already lies at radius r from center)
+            # Use dot with radial_dir relative to arch center: center = plane_origin - radial_dir * r_est
+            # Better: keep segments whose projection onto radial_dir is >= -0.35 * span_max
+            proj_r = (mids - plane_origin) @ radial_dir
+            segs_3d = segs_3d[proj_r >= -0.35 * float(np.max(mesh.bounds[1] - mesh.bounds[0]))]
+            if len(segs_3d) == 0:
+                continue
 
         # Project 3D segments to local plane (u, v) coordinates
         rel = segs_3d - plane_origin
@@ -480,7 +621,7 @@ def generate_reference_curves(
                 SectionCurve2D(
                     curve_id=curve_id,
                     plane_name=plane_name,
-                    axis=axis,
+                    axis="CUSTOM" if axis == "SPINE" else axis,
                     offset_mm=float(offset),
                     plane_origin_mm=(float(plane_origin[0]), float(plane_origin[1]), float(plane_origin[2])),
                     plane_normal=(float(normal[0]), float(normal[1]), float(normal[2])),

@@ -110,10 +110,34 @@ def compute_alignment_transform(
     return T
 
 
+def _clamp_scanner_outliers(mesh: trimesh.Trimesh) -> int:
+    """Pull isolated 3D-scanner spike vertices back toward local 1-ring plane."""
+    if len(mesh.vertices) < 12:
+        return 0
+    neighbors = mesh.vertex_neighbors
+    verts = mesh.vertices
+    offsets = np.zeros(len(verts), dtype=float)
+    centroids = verts.copy()
+    for i, nbrs in enumerate(neighbors):
+        if len(nbrs) >= 3:
+            c = np.mean(verts[nbrs], axis=0)
+            centroids[i] = c
+            offsets[i] = float(np.linalg.norm(verts[i] - c))
+    med = float(np.median(offsets))
+    p95 = float(np.percentile(offsets, 95))
+    thresh = max(p95 * 1.5, med * 3.0, 1e-4)
+    spikes = np.where(offsets > thresh)[0]
+    if len(spikes) > 0:
+        verts[spikes] = 0.25 * verts[spikes] + 0.75 * centroids[spikes]
+    return int(len(spikes))
+
+
 def _taubin_smooth_preserve_boundaries(mesh: trimesh.Trimesh, iterations: int) -> None:
     """Smooth 3D scan noise without shrinking open boundary edge rims."""
     if iterations <= 0 or len(mesh.faces) == 0:
         return
+    _clamp_scanner_outliers(mesh)
+
     edges = mesh.edges_sorted
     uniq_edges, counts = np.unique(edges, axis=0, return_counts=True)
     boundary_verts = np.unique(uniq_edges[counts == 1].ravel())
@@ -122,7 +146,36 @@ def _taubin_smooth_preserve_boundaries(mesh: trimesh.Trimesh, iterations: int) -
     trimesh.smoothing.filter_taubin(mesh, lamb=0.5, nu=-0.53, iterations=iterations)
 
     if saved_boundary is not None and len(boundary_verts) > 0:
-        mesh.vertices[boundary_verts] = saved_boundary
+        # Gentle tangential smoothing along boundary chain for high-noise scans while keeping corners
+        if iterations >= 4 and len(boundary_verts) >= 6:
+            b_set = set(int(v) for v in boundary_verts)
+            b_adj: dict[int, list[int]] = {int(v): [] for v in boundary_verts}
+            for u, w in uniq_edges[counts == 1]:
+                iu, iw = int(u), int(w)
+                if iu in b_set and iw in b_set:
+                    b_adj[iu].append(iw)
+                    b_adj[iw].append(iu)
+            b_pts = saved_boundary.copy()
+            idx_map = {int(v): k for k, v in enumerate(boundary_verts)}
+            for _ in range(min(3, iterations // 2)):
+                next_pts = b_pts.copy()
+                for v_id, nbrs in b_adj.items():
+                    if len(nbrs) == 2:
+                        p_prev = b_pts[idx_map[nbrs[0]]]
+                        p_curr = b_pts[idx_map[v_id]]
+                        p_next = b_pts[idx_map[nbrs[1]]]
+                        v1 = p_curr - p_prev
+                        v2 = p_next - p_curr
+                        n1, n2 = np.linalg.norm(v1), np.linalg.norm(v2)
+                        if n1 > 1e-6 and n2 > 1e-6:
+                            cos_a = float(np.dot(v1, v2) / (n1 * n2))
+                            # Preserve sharp corners (> 40 deg bend)
+                            if cos_a > np.cos(np.radians(40.0)):
+                                next_pts[idx_map[v_id]] = 0.5 * p_curr + 0.25 * (p_prev + p_next)
+                b_pts = next_pts
+            mesh.vertices[boundary_verts] = b_pts
+        else:
+            mesh.vertices[boundary_verts] = saved_boundary
 
 
 def prepare_mesh(

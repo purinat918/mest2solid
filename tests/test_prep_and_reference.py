@@ -127,3 +127,26 @@ def test_taubin_smoothing_preserves_open_boundaries_and_checkpoints(tmp_path: Pa
     assert "prepare" in ws.list_checkpoints()
     # Boundary dimensions should stay close to original 220 mm length (no boundary collapse)
     assert aligned.bounds[1][0] - aligned.bounds[0][0] > 210.0
+
+
+def test_spine_radial_slicing_handles_u_arch_fender_flare(tmp_path: Path) -> None:
+    from samples.generate_fiberglass_suite import make_level3_auto_fender_flare
+
+    stl_path = make_level3_auto_fender_flare(tmp_path / "fender.stl")
+    ws = ProjectWorkspace(tmp_path / "proj_arch")
+    rec, mesh = intake_file(stl_path, workspace=ws, unit_confirmed=True, generate_preview=False)
+    assert mesh is not None
+
+    aligned, prep_rep = prepare_mesh(mesh, rec.original_copy_path, ws, alignment="z_up_pca")
+    refs = generate_reference_curves(
+        aligned,
+        prep_rep.aligned_mesh_path,
+        workspace=ws,
+        axis="SPINE",
+        num_sections=8,
+        tolerances=ToleranceProfile(curve_fit_tolerance_mm=0.2),
+    )
+    assert refs.axis == "SPINE"
+    assert refs.total_planes == 8
+    assert refs.total_curves == 8
+    assert all(c.axis == "CUSTOM" for c in refs.curves)

@@ -168,7 +168,7 @@ class Mesh2CadMainWindow(QMainWindow):
         g_ref = QGroupBox("3. Reference Section Curves (System 05)")
         f_ref = QFormLayout(g_ref)
         self.cmb_axis = QComboBox()
-        self.cmb_axis.addItems(["Z", "Y", "X"])
+        self.cmb_axis.addItems(["Z", "Y", "X", "SPINE"])
         self.cmb_strategy = QComboBox()
         self.cmb_strategy.addItems(["adaptive", "uniform"])
         self.spn_sections = QSpinBox()
