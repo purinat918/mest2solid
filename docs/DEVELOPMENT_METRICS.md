@@ -42,9 +42,8 @@
 1. **[P0 — สำคัญสุด] 2-Direction Boundary Surface & Surface Trim (`TASK-01`):**
    - **จุดอ่อนตอนนี้:** `Level 3` (มุมหักหน้าแปลนคม) Loft ไม่ผ่าน และขอบเอียงด้านหน้า-หลังของ `Level 4 / 6` มี `Max Deviation` สูงตรงปลาย
    - **ต้องพัฒนา:** ดึง **3D Open Boundary Loop** เป็น Guide Rail + ใช้ `InsertNetBlend2` (Boundary Surface) หรือ Loft เลยขอบแล้ว `InsertSurfaceTrim` ตัดแต่งตามเส้นขอบจริง
-2. **[P0] Auto-Decimation สำหรับไฟล์สแกนจริงขนาดใหญ่ (`100k–1M+ tris`):**
-   - **จุดอ่อนตอนนี้:** ยังไม่มีขั้นตอนลดจำนวนหน้าอัตโนมัติใน UI/Prep เมื่อรับไฟล์สแกนดิบขนาด 50–200 MB
-   - **ต้องพัฒนา:** เพิ่มตัวเลือก `Target Faces (Decimate)` (เช่น Auto-decimate เมื่อ `faces > 60,000`) ด้วย `simplify_quadric_decimation` ใน `prep.py`
+2. **[P0 — เสร็จแล้วใน `v0.4.1`] Auto-Decimation สำหรับไฟล์สแกนจริงขนาดใหญ่ (`100k–1M+ tris`):**
+   - **สถานะ:** เพิ่ม `auto_decimate=True` (ลดเหลือ `50,000 faces` อัตโนมัติเมื่อ `> 60,000 faces` ก่อน Smooth/Slice) + UI `Target Faces` & `Auto-decimate > 60k faces` + CLI `--target-faces` / `--no-auto-decimate` แล้ว (`fast-simplification`) ทดสอบผ่านบนไฟล์ `81,920 faces` (`81,920 -> ~50,000`)
 3. **[P1] Multi-Contour & Multi-Body Decomposition (`TASK-02`):**
    - **จุดอ่อนตอนนี้:** `Level 5` ข้ามวงกลม `_C02` และไม่แยกครีบ 4 แถว
    - **ต้องพัฒนา:** Loft ทุก Contour Group (`_C01`, `_C02`, ...) และแยกชิ้นส่วนย่อย (`mesh.split()`) Slice ตามแกนที่เหมาะกับแต่ละชิ้น

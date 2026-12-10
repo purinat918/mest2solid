@@ -149,6 +149,8 @@ class MeshPrepReport(BaseModel):
     normals_fixed: bool
     holes_filled: int
     smooth_iterations: int = 0
+    decimated: bool = False
+    target_faces_applied: int | None = None
     alignment_method: Literal["none", "pca", "z_up_pca", "custom_matrix"]
     alignment_matrix_4x4: list[list[float]]
     bounding_box_after_mm: BoundingBoxInfo

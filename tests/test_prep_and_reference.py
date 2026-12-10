@@ -150,3 +150,48 @@ def test_spine_radial_slicing_handles_u_arch_fender_flare(tmp_path: Path) -> Non
     assert refs.total_planes == 8
     assert refs.total_curves == 8
     assert all(c.axis == "CUSTOM" for c in refs.curves)
+
+
+def test_auto_decimation_triggers_above_threshold_and_preserves_dimensions(tmp_path: Path) -> None:
+    # Icosphere subdivision 6 has 81,920 faces (> 60,000 threshold)
+    sphere = trimesh.creation.icosphere(subdivisions=6, radius=40.0)
+    stl_src = tmp_path / "dense_scan.stl"
+    sphere.export(str(stl_src))
+
+    ws = ProjectWorkspace(tmp_path / "proj_decimate")
+    rec, mesh = intake_file(stl_src, workspace=ws, unit_confirmed=True, generate_preview=False)
+    assert mesh is not None
+    assert len(mesh.faces) == 81_920
+
+    aligned, rep = prepare_mesh(
+        mesh,
+        original_mesh_path=rec.original_copy_path,
+        workspace=ws,
+        alignment="none",
+        seat_on_z0=False,
+        smooth_iterations=2,
+        auto_decimate=True,
+    )
+    assert rep.decimated is True
+    assert rep.target_faces_applied == 50_000
+    assert rep.faces_before == 81_920
+    assert rep.faces_after <= 50_500
+    dims = rep.bounding_box_after_mm.dimensions_mm
+    assert all(abs(d - 80.0) < 0.5 for d in dims)
+
+    # Disabling auto_decimate should keep all faces
+    ws_no = ProjectWorkspace(tmp_path / "proj_no_decimate")
+    rec2, mesh2 = intake_file(stl_src, workspace=ws_no, unit_confirmed=True, generate_preview=False)
+    assert mesh2 is not None
+    _, rep_no = prepare_mesh(
+        mesh2,
+        original_mesh_path=rec2.original_copy_path,
+        workspace=ws_no,
+        alignment="none",
+        seat_on_z0=False,
+        auto_decimate=False,
+    )
+    assert rep_no.decimated is False
+    assert rep_no.target_faces_applied is None
+    assert rep_no.faces_after == 81_920
+

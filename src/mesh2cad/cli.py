@@ -37,6 +37,8 @@ def run_mvp_pipeline(
     unit_confirmed: bool = True,
     alignment: Literal["none", "pca", "z_up_pca"] = "z_up_pca",
     smooth_iterations: int = 0,
+    target_faces: int | None = None,
+    auto_decimate: bool = True,
     axis: Literal["X", "Y", "Z", "SPINE"] = "Z",
     num_sections: int = 8,
     strategy: Literal["uniform", "adaptive"] = "adaptive",
@@ -81,6 +83,8 @@ def run_mvp_pipeline(
         tolerances=tol,
         alignment=alignment,
         smooth_iterations=smooth_iterations,
+        target_faces=target_faces,
+        auto_decimate=auto_decimate,
     )
 
     ref_set: ReferenceCurveSet = generate_reference_curves(
@@ -145,9 +149,10 @@ def _print_summary(result: dict, console: Console) -> None:
         f"{analysis.triangle_count:,} tris | {dims[0]:.2f} x {dims[1]:.2f} x {dims[2]:.2f} mm | Watertight={analysis.quality.is_watertight}",
     )
     tbl.add_row("Recommended Strategy", analysis.recommended_strategy)
+    decim_txt = f" | Decimated={prep.decimated}" if prep.decimated else ""
     tbl.add_row(
         "Preparation",
-        f"Alignment={prep.alignment_method} | Smooth={prep.smooth_iterations} | Faces: {prep.faces_before:,} -> {prep.faces_after:,}",
+        f"Alignment={prep.alignment_method} | Smooth={prep.smooth_iterations}{decim_txt} | Faces: {prep.faces_before:,} -> {prep.faces_after:,}",
     )
     tbl.add_row(
         "Reference Curves",
@@ -179,6 +184,8 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--unit", choices=["mm", "cm", "m", "inch"], default="mm")
     p_run.add_argument("--align", choices=["none", "pca", "z_up_pca"], default="z_up_pca")
     p_run.add_argument("--smooth-iters", type=int, default=0, help="Taubin noise smoothing iterations (e.g. 4-8 for noisy 3D scans)")
+    p_run.add_argument("--target-faces", type=int, default=None, help="Target face count for quadric decimation (default: auto-decimate to 50,000 if > 60,000 faces)")
+    p_run.add_argument("--no-auto-decimate", action="store_true", help="Disable automatic decimation for >60,000-face meshes")
     p_run.add_argument("--axis", choices=["X", "Y", "Z", "SPINE"], default="Z")
     p_run.add_argument("--sections", type=int, default=8)
     p_run.add_argument("--strategy", choices=["uniform", "adaptive"], default="adaptive")
@@ -212,6 +219,8 @@ def main(argv: list[str] | None = None) -> int:
         unit_confirmed=True,
         alignment=args.align,
         smooth_iterations=args.smooth_iters,
+        target_faces=args.target_faces,
+        auto_decimate=not args.no_auto_decimate,
         axis=args.axis,
         num_sections=args.sections,
         strategy=args.strategy,

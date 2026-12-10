@@ -178,6 +178,10 @@ def _taubin_smooth_preserve_boundaries(mesh: trimesh.Trimesh, iterations: int) -
             mesh.vertices[boundary_verts] = saved_boundary
 
 
+DEFAULT_AUTO_DECIMATE_THRESHOLD = 60_000
+DEFAULT_AUTO_DECIMATE_TARGET = 50_000
+
+
 def prepare_mesh(
     mesh: trimesh.Trimesh,
     original_mesh_path: str | Path,
@@ -188,6 +192,7 @@ def prepare_mesh(
     fill_holes: bool = True,
     smooth_iterations: int = 0,
     target_faces: int | None = None,
+    auto_decimate: bool = True,
     min_component_ratio: float = 0.015,
     custom_matrix: np.ndarray | None = None,
 ) -> tuple[trimesh.Trimesh, MeshPrepReport]:
@@ -251,18 +256,33 @@ def prepare_mesh(
         except Exception:
             pass
 
-    # 4. Volume-preserving Taubin scan-noise smoothing (pins open boundary edges)
+    # 4. Feature-preserving quadric simplification (auto-decimate huge scans before smoothing)
+    resolved_target: int | None = None
+    if target_faces is not None:
+        if target_faces >= 100 and target_faces < len(work.faces):
+            resolved_target = int(target_faces)
+    elif auto_decimate and len(work.faces) > DEFAULT_AUTO_DECIMATE_THRESHOLD:
+        resolved_target = DEFAULT_AUTO_DECIMATE_TARGET
+
+    decimated = False
+    target_faces_applied: int | None = None
+    if resolved_target is not None and resolved_target < len(work.faces):
+        try:
+            faces_pre_decimate = int(len(work.faces))
+            work = work.simplify_quadric_decimation(face_count=resolved_target)
+            work.remove_unreferenced_vertices()
+            work.fix_normals()
+            if len(work.faces) < faces_pre_decimate:
+                decimated = True
+                target_faces_applied = resolved_target
+        except Exception:
+            pass
+
+    # 5. Volume-preserving Taubin scan-noise smoothing (pins open boundary edges)
     if smooth_iterations > 0:
         try:
             _taubin_smooth_preserve_boundaries(work, smooth_iterations)
             work.fix_normals()
-        except Exception:
-            pass
-
-    # 5. Optional feature-preserving quadric simplification
-    if target_faces is not None and 100 <= target_faces < len(work.faces):
-        try:
-            work = work.simplify_quadric_decimation(face_count=target_faces)
         except Exception:
             pass
 
@@ -298,6 +318,8 @@ def prepare_mesh(
         normals_fixed=normals_fixed,
         holes_filled=holes_filled,
         smooth_iterations=smooth_iterations,
+        decimated=decimated,
+        target_faces_applied=target_faces_applied,
         alignment_method=alignment,
         alignment_matrix_4x4=[[float(x) for x in row] for row in T],
         bounding_box_after_mm=bbox_after,
@@ -315,6 +337,8 @@ def prepare_mesh(
             "seat_on_z0": seat_on_z0,
             "fill_holes": fill_holes,
             "smooth_iterations": smooth_iterations,
+            "decimated": decimated,
+            "target_faces_applied": target_faces_applied,
             "aligned_mesh_path": str(aligned_path),
         },
     )
@@ -324,6 +348,7 @@ def prepare_mesh(
         {
             "faces_before": f_before,
             "faces_after": report.faces_after,
+            "decimated": decimated,
             "alignment": alignment,
         },
     )

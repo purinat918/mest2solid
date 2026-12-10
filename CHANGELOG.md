@@ -5,9 +5,20 @@ Every Git push / version bump MUST append what was **Added**, **Changed**, **Fix
 ---
 
 ## [Unreleased]
-### Planned Next (v0.4.1 — Boundary Trim for Radial Arches & Multi-Contour Loft)
+### Planned Next (v0.4.2 — Boundary Trim for Radial Arches & Multi-Contour Loft)
 - Fix `Level 3` Fender Flare Surface Loft (`Boundary Surface` / `InsertNetBlend2` + `InsertSurfaceTrim` for sharp mounting flange corner)
 - Support Multi-Contour Loft (`_C02`, `_C03`...) & `mesh.split()` component decomposition (`Level 5` Diffuser)
+
+---
+
+## [0.4.1] - 2026-12-10 — Auto-Decimation for Large 3D Scans (`P0-A`)
+### Added
+- **Feature-Preserving Auto-Decimation (`src/mesh2cad/prep.py`, `models.py`)**: Automatically runs quadric decimation (`simplify_quadric_decimation` via `fast-simplification`) down to `50,000` faces when input meshes exceed `60,000` faces (`auto_decimate=True`) *before* Taubin smoothing and slicing, preventing slowdowns/RAM spikes on 100k–1M+ triangle raw scans.
+- **UI & CLI Controls (`src/mesh2cad/ui.py`, `src/mesh2cad/cli.py`)**: Added `Target Faces` spinbox + `Auto-decimate > 60k faces` checkbox in System 03 UI, and `--target-faces` / `--no-auto-decimate` flags in CLI.
+- **Dependency (`pyproject.toml`)**: Added `fast-simplification>=0.1.7` (`0.2.0` installed in `.venv`).
+
+### Verified
+- `pytest -m "not solidworks" tests`: **11/11 tests passed** (`18.55s`), including `test_auto_decimation_triggers_above_threshold_and_preserves_dimensions` (`81,920 -> ~50,000 faces`, dimensions preserved `< 0.5 mm`).
 
 ---
 

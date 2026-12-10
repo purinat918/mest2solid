@@ -144,6 +144,13 @@ class Mesh2CadMainWindow(QMainWindow):
         self.spn_smooth_iters = QSpinBox()
         self.spn_smooth_iters.setRange(0, 25)
         self.spn_smooth_iters.setValue(0)
+        self.spn_target_faces = QSpinBox()
+        self.spn_target_faces.setRange(0, 500000)
+        self.spn_target_faces.setSingleStep(5000)
+        self.spn_target_faces.setValue(0)
+        self.spn_target_faces.setSpecialValueText("Auto (50k if >60k)")
+        self.chk_auto_decimate = QCheckBox("Auto-decimate > 60k faces")
+        self.chk_auto_decimate.setChecked(True)
         self.chk_seat_z0 = QCheckBox("Seat minimum Z on Z = 0")
         self.chk_seat_z0.setChecked(True)
         self.chk_fill_holes = QCheckBox("Fill small holes")
@@ -159,6 +166,8 @@ class Mesh2CadMainWindow(QMainWindow):
         row_prep_btns.addWidget(self.btn_reset_original)
         f_prep.addRow("Alignment:", self.cmb_align)
         f_prep.addRow("Scan Smooth (iters):", self.spn_smooth_iters)
+        f_prep.addRow("Target Faces:", self.spn_target_faces)
+        f_prep.addRow("", self.chk_auto_decimate)
         f_prep.addRow("", self.chk_seat_z0)
         f_prep.addRow("", self.chk_fill_holes)
         f_prep.addRow(row_prep_btns)
@@ -434,6 +443,7 @@ class Mesh2CadMainWindow(QMainWindow):
         if self.current_mesh is None or self.workspace is None or self.intake_path is None:
             return
         try:
+            target_val = self.spn_target_faces.value()
             aligned, prep_rep = prepare_mesh(
                 self.current_mesh,
                 original_mesh_path=self.intake_path,
@@ -442,6 +452,8 @@ class Mesh2CadMainWindow(QMainWindow):
                 seat_on_z0=self.chk_seat_z0.isChecked(),
                 fill_holes=self.chk_fill_holes.isChecked(),
                 smooth_iterations=self.spn_smooth_iters.value(),
+                target_faces=(target_val if target_val >= 100 else None),
+                auto_decimate=self.chk_auto_decimate.isChecked(),
             )
             self.aligned_mesh = aligned
             self.aligned_mesh_path = prep_rep.aligned_mesh_path
@@ -451,8 +463,9 @@ class Mesh2CadMainWindow(QMainWindow):
             best_axis = recommend_section_axis(aligned)
             self.cmb_axis.setCurrentText(best_axis)
             self._refresh_3d_view(aligned, None)
+            decim_note = f", decimated->{prep_rep.target_faces_applied:,}" if prep_rep.decimated else ""
             self._log(
-                f"[OK] Mesh prepared ({prep_rep.alignment_method}, smooth={prep_rep.smooth_iterations}): "
+                f"[OK] Mesh prepared ({prep_rep.alignment_method}, smooth={prep_rep.smooth_iterations}{decim_note}): "
                 f"{prep_rep.faces_before:,} -> {prep_rep.faces_after:,} faces | Auto Section Axis={best_axis}"
             )
         except Exception as exc:

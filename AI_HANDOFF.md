@@ -24,7 +24,7 @@ Generated via `samples/generate_fiberglass_suite.py`:
 ---
 
 ## 2. Current Status Snapshot (Updated: 2026-12-10)
-- **Current Version:** `v0.4.0` (Spine-Normal/Radial Slicing + High-Noise Outlier Clamping + CAD Inspection)
+- **Current Version:** `v0.4.1` (Auto-Decimation for >60k Scans + Spine-Normal/Radial Slicing + High-Noise Outlier Clamping + CAD Inspection)
 - **Git Remote:** `https://github.com/purinat918/mest2solid.git` (`main` branch; local repo `user.email = purinat918@gmail.com`)
 - **Verified Environment:**
   - OS: Windows 11 Pro 64-bit (`10.0.26100`), Intel UHD Graphics 620
@@ -44,7 +44,7 @@ Generated via `samples/generate_fiberglass_suite.py`:
 |---|---|---|---|
 | **01 File Intake** | STL/OBJ/PLY/3MF, STEP/IGES detect, SHA-256, non-destructive copy | **DONE (v0.1.0)** | `src/mesh2cad/intake.py` |
 | **02 Mesh Analyzer** | BBox, quality, dihedral curvature, planar/cyl candidate hints | **DONE (v0.1.0)** | `src/mesh2cad/analyzer.py` |
-| **03 Mesh Prep** | Clean, debris filter, boundary-pinned Taubin smooth, `z_up_pca`/`pca` | **DONE (v0.3.0)** | `src/mesh2cad/prep.py` |
+| **03 Mesh Prep** | Clean, debris filter, auto-decimate >60k, boundary-pinned Taubin smooth, `z_up_pca`/`pca` | **DONE (v0.4.1)** | `src/mesh2cad/prep.py` |
 | **04 AI Planner** | Deterministic primitive hints done; LLM/MCP planner pending | **PARTIAL** | `src/mesh2cad/analyzer.py` |
 | **05 Reference Gen** | Adaptive slicing (`0.3%` margin), auto-axis, seam align, circle & spline | **DONE (v0.2.2)** | `src/mesh2cad/reference.py` |
 | **06 CAD Sketch Gen** | Early-bound SW 2023 COM: Planes, 2D Sketches, 3D Curves, `.SLDPRT` | **DONE (v0.1.0)** | `src/mesh2cad/sw_bridge.py` |
